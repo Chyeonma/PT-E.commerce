@@ -1,0 +1,9 @@
+{
+  "name": "dev-stubs",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Track E SOA - stub Inventory/Pricing tạm thời để người 3 phát triển (thay bằng module người 2)",
+  "main": "index.js",
+  "scripts": { "start": "node index.js" },
+  "engines": { "node": ">=18" }
+}

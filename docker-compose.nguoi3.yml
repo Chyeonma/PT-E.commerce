@@ -1,0 +1,71 @@
+# Bổ sung của người 3: PostgreSQL + order-service + payment-service.
+# Inventory/Pricing tạm dùng services/dev-stubs (1 bản sao) cho đến khi có module người 2.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.nguoi3.yml up --build -d
+#   ./scripts/demo-nguoi3.sh
+#
+# Khi người 2 xong: xóa phần override inventory-service/pricing-service bên dưới.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shop
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # --- Tạm thời: stub Inventory + Pricing (trạng thái trong bộ nhớ -> chỉ 1 bản sao) ---
+  inventory-service:
+    build:
+      dockerfile: services/dev-stubs/Dockerfile
+    environment:
+      STUB_SERVICES: inventory-service,pricing-service
+    deploy:
+      replicas: 1
+  pricing-service:
+    deploy:
+      replicas: 0
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: services/payment/Dockerfile
+    environment:
+      PORT: 3000
+      REGISTRY_URL: http://registry:4000
+      DATABASE_URL: postgres://shop:shop@postgres:5432/shop
+      PAYMENT_PROCESSING_MS: 300   # giả lập độ trễ cổng thanh toán
+      ENABLE_FAULTS: "1"           # bật token tok_lost_response để demo; tắt khi không demo
+    deploy:
+      replicas: 2
+    depends_on:
+      registry:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+
+  order-service:
+    build:
+      context: .
+      dockerfile: services/order/Dockerfile
+    environment:
+      PORT: 3000
+      REGISTRY_URL: http://registry:4000
+      GATEWAY_URL: http://gateway:8080
+      DATABASE_URL: postgres://shop:shop@postgres:5432/shop
+      RESERVATION_TTL_SECONDS: 30
+      RECONCILE_INTERVAL_MS: 5000
+    deploy:
+      replicas: 2
+    depends_on:
+      registry:
+        condition: service_started
+      gateway:
+        condition: service_started
+      postgres:
+        condition: service_healthy
