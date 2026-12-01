@@ -1,2 +1,6 @@
 node_modules/
 target/
+data/
+*.tmp
+*.lock/
+.DS_Store

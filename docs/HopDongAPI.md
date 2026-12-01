@@ -95,6 +95,10 @@ Request  { "orderId": "ord_...", "items": [{ "sku": "P1", "quantity": 2 }], "ttl
 409      { "error": "out_of_stock", "sku": "P1", "requested": 2, "available": 1 }
 ```
 
+Bản tích hợp hỗ trợ API cả giỏ ở trên, trả `200` khi gửi lại cùng khóa và thêm header
+`Idempotent-Replayed: true`. API một sản phẩm của người 2 vẫn có ở
+`POST /inventory/reserve`; xem [tài liệu Inventory/Pricing](Nguoi2-Inventory-Pricing.md).
+
 ### `POST /inventory/reservations/:reservationId/confirm` — ConfirmReservation (cần `Idempotency-Key`)
 
 ```json
@@ -203,4 +207,8 @@ CREATED ──giá──► PRICED ──giữ hàng──► RESERVED ──►
 
 Các bản sao Payment, Order (và Inventory của người 2) phải dùng chung trạng thái thì mới chống lặp hoặc chống bán vượt được.
 
-Đề xuất: **một PostgreSQL** trong docker compose. Mỗi dịch vụ dùng bảng riêng của mình (hoặc database riêng), không đọc bảng của dịch vụ khác.
+Hiện trạng tích hợp: các bản sao Order/Payment dùng chung **PostgreSQL**, mỗi dịch vụ
+dùng bảng riêng và không đọc bảng của dịch vụ khác. Các bản sao Inventory/Pricing
+dùng **FileStore trên volume `shared-data`**, có khóa liên tiến trình và ghi file nguyên tử.
+Volume này dùng trong Compose trên một máy; nếu triển khai nhiều máy cần kho chia sẻ
+với cơ chế đồng bộ tương ứng. Nhóm cần chốt lựa chọn lưu trữ này trước khi nộp.

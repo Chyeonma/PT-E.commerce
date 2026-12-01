@@ -16,7 +16,7 @@ hdr() { grep -i "^$1:" /tmp/demo-n3-headers | tr -d '\r' | sed 's/^[^:]*: //'; }
 charges() { curl -s "$GW/payments/_ledger?orderId=$1" | jq '.charges'; }
 
 if [ "${SKIP_UP:-0}" != "1" ]; then
-  echo "== 0. Khởi động hệ thống (registry, gateway, postgres, stub kho/giá, 2 payment, 2 order)"
+  echo "== 0. Khởi động hệ thống (registry, gateway, postgres, 2 inventory, 2 pricing, 2 payment, 2 order)"
   $COMPOSE up --build -d
   echo "   chờ các dịch vụ đăng ký vào registry..."
   for _ in $(seq 1 30); do
@@ -89,9 +89,9 @@ echo "   sổ cái: charges = $(charges "$(jq -r .orderId /tmp/demo-n3-order)")"
 
 echo
 echo "== 5. Các nhánh lỗi"
-echo "-- Hết hàng (P3 chỉ còn 1):"
+echo "-- Hết hàng (P_LAST mặc định chỉ có 1):"
 curl -s -X POST "$GW/orders" -H 'content-type: application/json' \
-  -d '{"customerId":"c1","items":[{"sku":"P3","quantity":5}],"payment":{"token":"tok_ok"}}' | jq -c '{state, failureReason}'
+  -d '{"customerId":"c1","items":[{"sku":"P_LAST","quantity":2}],"payment":{"token":"tok_ok"}}' | jq -c '{state, failureReason}'
 echo "-- Thẻ bị từ chối (giữ hàng được giải phóng):"
 curl -s -X POST "$GW/orders" -H 'content-type: application/json' \
   -d '{"customerId":"c1","items":[{"sku":"P1","quantity":1}],"payment":{"token":"tok_declined"}}' | jq -c '{state, failureReason}'

@@ -8,12 +8,13 @@ Hiện thực khối màu tím trong [sơ đồ hệ thống](chu%20de/SoDoHeTho
 |---|---|
 | `services/payment/` | Payment Service bằng **Java 21/Maven**: `PaymentHttpServer`, `PaymentService`, `PostgresPaymentStore`, `MemoryPaymentStore` trong `src/main/java/vn/ptecommerce/payment/` |
 | `services/order/` | Order Orchestrator: `orchestrator.js` (máy trạng thái + đối soát), `order.js` (HTTP), `store-pg.js`, `store-memory.js` |
-| `services/dev-stubs/` | Stub Inventory + Pricing theo hợp đồng, **tạm thời** đến khi có module người 2 |
+| `services/inventory/`, `services/pricing/` | Service thật của người 2; mỗi dịch vụ chạy 2 bản sao dùng chung FileStore trên volume |
+| `services/dev-stubs/` | Stub cũ, giữ lại để phát triển độc lập; Compose và test tích hợp mặc định dùng service thật |
 | `packages/service-kit/` | Tiện ích HTTP/JSON dùng chung |
 | `services/payment/src/test/` | JUnit: HTTP, chống lặp giữa các bản sao, lease, hoàn tiền và PostgreSQL |
-| `tests/order-payment.test.js` | 14 test gọi Payment **Java thật** qua Registry/Gateway của người 1; JVM test dùng chung kho bộ nhớ |
+| `tests/order-payment.test.js` | 17 test gọi Payment **Java thật** và 2 bản sao Inventory/Pricing thật qua Registry/Gateway; JVM test dùng chung kho thanh toán trong bộ nhớ, Inventory/Pricing dùng file tạm chung |
 | `tests/pg-stores.test.js` | Test kho Order với PostgreSQL thật (bỏ qua nếu không có `DATABASE_URL`) |
-| `docker-compose.nguoi3.yml` | Override thêm postgres, payment ×2, order ×2, stub kho/giá |
+| `docker-compose.nguoi3.yml` | Override thêm postgres, payment ×2, order ×2; dùng Inventory/Pricing thật từ Compose chính |
 | `scripts/demo-nguoi3.sh` | Kịch bản minh chứng |
 
 ## Chạy
@@ -77,5 +78,6 @@ Không đặt `DATABASE_URL` → dùng kho trong bộ nhớ. Chỉ an toàn khi 
 ## Việc còn lại
 
 - [ ] Nhóm duyệt [HopDongAPI.md](HopDongAPI.md), nhất là phần Inventory/Pricing của người 2 và việc dùng chung PostgreSQL.
-- [ ] Thay `services/dev-stubs` bằng module thật của người 2 rồi chạy lại `scripts/demo-nguoi3.sh`.
+- [x] Tích hợp Inventory/Pricing của người 2, bổ sung giữ nguyên tử cả giỏ hàng và chuyển test tích hợp sang service thật.
+- [ ] Chạy `scripts/demo-nguoi3.sh` trên môi trường trình diễn và lưu minh chứng.
 - [ ] Viết báo cáo: liên hệ Mục 2.2.1, 10.6.2, 12.1.2, và giải thích vì sao dùng Saga thay cho 2PC.

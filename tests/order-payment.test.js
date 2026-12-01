@@ -4,6 +4,9 @@
 // Chạy: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const { createRegistryServer, Registry } = require('../services/registry/registry');
 const { createGatewayServer } = require('../services/gateway/gateway');
@@ -12,7 +15,8 @@ const { startJavaPayment } = require('./helpers/java-payment');
 const { OrderOrchestrator, Downstream } = require('../services/order/orchestrator');
 const { MemoryOrderStore } = require('../services/order/store-memory');
 const { createOrderServer } = require('../services/order/order');
-const { createStubServer } = require('../services/dev-stubs/stubs');
+const { InventoryStore, createInventoryServer } = require('../services/inventory/inventory');
+const { PricingStore, createPricingServer } = require('../services/pricing/pricing');
 
 const quiet = { log() {}, warn() {} };
 const ROUTES = [
@@ -26,17 +30,22 @@ function listen(server) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 }
 
-async function setup(t, { paymentReplicas = 2, payment = {}, order = {}, stub = {} } = {}) {
+async function setup(t, { paymentReplicas = 2, payment = {}, order = {} } = {}) {
   const closers = [];
-  t.after(() => closers.forEach((c) => c()));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-order-integration-'));
+  t.after(async () => {
+    await Promise.all(closers.map((close) => close()));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const closeServer = (server) => () => new Promise((resolve) => server.close(resolve));
 
   const registryServer = createRegistryServer({ registry: new Registry({ logger: quiet }), sweepIntervalMs: 50 });
   const registryUrl = `http://127.0.0.1:${await listen(registryServer)}`;
-  closers.push(() => registryServer.close());
+  closers.push(closeServer(registryServer));
 
   async function register(serviceName, instanceId, server) {
     const port = await listen(server);
-    closers.push(() => server.close());
+    closers.push(closeServer(server));
     const c = new RegistryClient({
       registryUrl, serviceName, instanceId, host: '127.0.0.1', port, handleSignals: false, logger: quiet,
     });
@@ -44,14 +53,20 @@ async function setup(t, { paymentReplicas = 2, payment = {}, order = {}, stub = 
     return c;
   }
 
-  const stubServer = createStubServer({ logger: quiet, ...stub });
-  const stubPort = await listen(stubServer);
-  closers.push(() => stubServer.close());
-  for (const name of ['inventory-service', 'pricing-service']) {
-    await new RegistryClient({
-      registryUrl, serviceName: name, instanceId: `stub-${name}`, host: '127.0.0.1', port: stubPort,
-      handleSignals: false, logger: quiet,
-    }).register();
+  // Real Inventory/Pricing replicas share files, just as they share a volume in Compose.
+  let inventoryStore;
+  for (let i = 1; i <= 2; i++) {
+    const inventory = new InventoryStore({
+      filePath: path.join(dataDir, 'inventory.json'),
+      seedStock: { P1: { totalStock: 10 }, P2: { totalStock: 5 }, P3: { totalStock: 1 } },
+    });
+    inventoryStore ||= inventory;
+    await register('inventory-service', `inventory-${i}`, createInventoryServer({ store: inventory, logger: quiet }));
+    const pricing = new PricingStore({
+      filePath: path.join(dataDir, 'pricing.json'),
+      seedProducts: { P1: { unitPrice: 150000 }, P2: { unitPrice: 50000 }, P3: { unitPrice: 990000 } },
+    });
+    await register('pricing-service', `pricing-${i}`, createPricingServer({ store: pricing, logger: quiet }));
   }
 
   // HTTP Payment thật bằng Java; các server test dùng chung kho bộ nhớ trong một JVM.
@@ -71,7 +86,7 @@ async function setup(t, { paymentReplicas = 2, payment = {}, order = {}, stub = 
     registryUrl, routes: ROUTES, cacheTtlMs: 0, upstreamTimeoutMs: 2000, quarantineMs: 0, logger: quiet,
   });
   const gwUrl = `http://127.0.0.1:${await listen(gateway)}`;
-  closers.push(() => gateway.close());
+  closers.push(closeServer(gateway));
 
   const orchestrator = new OrderOrchestrator({
     store: new MemoryOrderStore(),
@@ -80,7 +95,7 @@ async function setup(t, { paymentReplicas = 2, payment = {}, order = {}, stub = 
   });
   await register('order-service', 'order-1', createOrderServer({ orchestrator, instanceId: 'order-1', logger: quiet }));
 
-  return { gwUrl, paymentStore, orchestrator, stub: stubServer.stub, addPayment };
+  return { gwUrl, paymentStore, orchestrator, inventoryStore, addPayment };
 }
 
 async function post(url, body, key) {
@@ -179,7 +194,7 @@ test('payment: hoàn tiền lũy đẳng', async (t) => {
 // Order Orchestrator
 
 test('order: luồng thành công lấy giá -> giữ hàng -> thanh toán -> xác nhận -> COMPLETED', async (t) => {
-  const { gwUrl, paymentStore, stub } = await setup(t);
+  const { gwUrl, paymentStore, inventoryStore } = await setup(t);
   const r = await post(`${gwUrl}/orders`, newOrder(), 'client-1');
   assert.strictEqual(r.status, 201);
   assert.strictEqual(r.data.state, 'COMPLETED');
@@ -187,7 +202,7 @@ test('order: luồng thành công lấy giá -> giữ hàng -> thanh toán -> x�
   assert.deepStrictEqual(r.data.history.map((h) => h.state),
     ['CREATED', 'PRICED', 'RESERVED', 'PAYMENT_PENDING', 'PAID', 'COMPLETED']);
   assert.strictEqual(r.data.payment.token, undefined, 'không lộ token');
-  assert.strictEqual(stub.onHand.get('P1'), 8);
+  assert.strictEqual((await inventoryStore.getStock('P1')).onHand, 8);
   assert.strictEqual(await charges(paymentStore, r.data.orderId), 1);
 
   const g = await fetch(`${gwUrl}/orders/${r.data.orderId}`);
@@ -203,6 +218,34 @@ test('order: CreateOrder gửi lại cùng Idempotency-Key -> cùng đơn, khôn
   assert.strictEqual((await paymentStore.ledgerFor()).length, 1);
 });
 
+test('order: giỏ nhiều SKU được giữ và xác nhận qua các bản sao Inventory thật', async (t) => {
+  const { gwUrl, inventoryStore, paymentStore } = await setup(t);
+  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'P1', quantity: 2 }, { sku: 'P2', quantity: 3 }] }));
+  assert.strictEqual(r.data.state, 'COMPLETED');
+  assert.strictEqual(r.data.totalAmount, 450000);
+  assert.strictEqual((await inventoryStore.getStock('P1')).onHand, 8);
+  assert.strictEqual((await inventoryStore.getStock('P2')).onHand, 2);
+  assert.strictEqual(await charges(paymentStore, r.data.orderId), 1);
+});
+
+test('order: giỏ thiếu một SKU không giữ một phần và không tính tiền', async (t) => {
+  const { gwUrl, inventoryStore, paymentStore } = await setup(t);
+  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'P1', quantity: 2 }, { sku: 'P3', quantity: 2 }] }));
+  assert.strictEqual(r.data.state, 'FAILED');
+  assert.strictEqual(r.data.failureReason, 'out_of_stock');
+  assert.strictEqual((await inventoryStore.getStock('P1')).available, 10);
+  assert.strictEqual((await inventoryStore.listReservations()).length, 0);
+  assert.strictEqual(await charges(paymentStore, r.data.orderId), 0);
+});
+
+test('order: Pricing thật không tìm thấy SKU -> FAILED unknown_product', async (t) => {
+  const { gwUrl, paymentStore } = await setup(t);
+  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'UNKNOWN', quantity: 1 }] }));
+  assert.strictEqual(r.data.state, 'FAILED');
+  assert.strictEqual(r.data.failureReason, 'unknown_product');
+  assert.strictEqual(await charges(paymentStore, r.data.orderId), 0);
+});
+
 test('order: hết hàng -> FAILED out_of_stock, không tính tiền', async (t) => {
   const { gwUrl, paymentStore } = await setup(t);
   const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'P3', quantity: 2 }] }));
@@ -212,11 +255,11 @@ test('order: hết hàng -> FAILED out_of_stock, không tính tiền', async (t)
 });
 
 test('order: thanh toán bị từ chối -> FAILED payment_declined, hàng được giải phóng', async (t) => {
-  const { gwUrl, stub } = await setup(t);
+  const { gwUrl, inventoryStore } = await setup(t);
   const r = await post(`${gwUrl}/orders`, newOrder({ payment: { token: 'tok_declined' } }));
   assert.strictEqual(r.data.state, 'FAILED');
   assert.strictEqual(r.data.failureReason, 'payment_declined');
-  assert.strictEqual(stub.available('P1'), 10);
+  assert.strictEqual((await inventoryStore.getStock('P1')).available, 10);
 });
 
 test('order: Payment mất phản hồi -> Gateway/Order gửi lại cùng khóa -> COMPLETED, 1 lần tính tiền', async (t) => {
@@ -235,7 +278,7 @@ test('order: giữ hàng hết hạn trước khi thanh toán -> FAILED, không 
 });
 
 test('order: đã thanh toán nhưng giữ hàng hết hạn khi xác nhận -> hoàn tiền (REFUNDED)', async (t) => {
-  const { gwUrl, paymentStore, stub } = await setup(t, {
+  const { gwUrl, paymentStore, inventoryStore } = await setup(t, {
     payment: { processingDelayMs: 600 },
     order: { reservationTtlSeconds: 0.3, paymentSafetyMarginMs: 0 },
   });
@@ -244,7 +287,7 @@ test('order: đã thanh toán nhưng giữ hàng hết hạn khi xác nhận -> 
   assert.strictEqual(r.data.failureReason, 'reservation_expired');
   const ledger = await paymentStore.ledgerFor(r.data.orderId);
   assert.deepStrictEqual(ledger.map((e) => e.kind), ['charge', 'refund']);
-  assert.strictEqual(stub.onHand.get('P1'), 10, 'không trừ kho');
+  assert.strictEqual((await inventoryStore.getStock('P1')).onHand, 10, 'không trừ kho');
 });
 
 test('order: Payment chưa có bản sao nào -> 202 PAYMENT_PENDING, đối soát hoàn tất khi Payment lên lại', async (t) => {

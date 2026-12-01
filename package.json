@@ -9,6 +9,8 @@
     "test:payment": "./mvnw test",
     "start:registry": "node services/registry/index.js",
     "start:gateway": "node services/gateway/index.js",
+    "start:inventory": "node services/inventory/index.js",
+    "start:pricing": "node services/pricing/index.js",
     "start:mock": "node services/mock-service/index.js",
     "start:payment": "sh scripts/start-payment.sh",
     "start:order": "node services/order/index.js",

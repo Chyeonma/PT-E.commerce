@@ -1,11 +1,9 @@
 # Bổ sung của người 3: PostgreSQL + order-service + payment-service.
-# Inventory/Pricing tạm dùng services/dev-stubs (1 bản sao) cho đến khi có module người 2.
+# Inventory/Pricing thật của người 2 được khai báo trong docker-compose.yml.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.nguoi3.yml up --build -d
 #   ./scripts/demo-nguoi3.sh
 #
-# Khi người 2 xong: xóa phần override inventory-service/pricing-service bên dưới.
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -18,18 +16,6 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
-
-  # --- Tạm thời: stub Inventory + Pricing (trạng thái trong bộ nhớ -> chỉ 1 bản sao) ---
-  inventory-service:
-    build:
-      dockerfile: services/dev-stubs/Dockerfile
-    environment:
-      STUB_SERVICES: inventory-service,pricing-service
-    deploy:
-      replicas: 1
-  pricing-service:
-    deploy:
-      replicas: 0
 
   payment-service:
     build:
