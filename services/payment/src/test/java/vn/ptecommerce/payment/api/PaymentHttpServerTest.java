@@ -160,6 +160,26 @@ class PaymentHttpServerTest {
         }
     }
 
+    @Test void deadlineRejectsNewChargeButPreservesExistingReplay() throws Exception {
+        String expired = BODY.replace("\"orderId\":", "\"chargeBefore\":\"2000-01-01T00:00:00Z\",\"orderId\":");
+        var rejected = send(first, "/payments", expired, "late");
+        assertEquals(409, rejected.statusCode());
+        assertEquals("payment_window_expired", json(rejected).path("error").asText());
+        assertTrue(store.listByOrder("ord_test").isEmpty());
+
+        var charged = send(first, "/payments", BODY, "admitted");
+        var replay = send(second, "/payments", expired, "admitted");
+        assertEquals(201, replay.statusCode());
+        assertEquals(charged.body(), replay.body());
+        assertEquals("true", replay.headers().firstValue("Idempotent-Replayed").orElseThrow());
+        assertEquals(1, store.ledgerFor("ord_test").size());
+
+        for (String invalid : new String[]{"\"invalid\"", "123", "{}"}) {
+            String body = BODY.replace("\"orderId\":", "\"chargeBefore\":" + invalid + ",\"orderId\":");
+            assertEquals(400, send(first, "/payments", body, "invalid-deadline").statusCode());
+        }
+    }
+
     @Test void chargeReplayPreservesOriginalBodyAfterRefund() throws Exception {
         var original = send(first, "/payments", BODY, "refund-replay");
         String paymentId = json(original).path("paymentId").asText();

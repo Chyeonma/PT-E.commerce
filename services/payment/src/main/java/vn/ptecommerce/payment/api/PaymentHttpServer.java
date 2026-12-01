@@ -193,7 +193,7 @@ public final class PaymentHttpServer implements AutoCloseable {
         int status = switch (exception.code()) {
             case INVALID_REQUEST, IDEMPOTENCY_KEY_REQUIRED -> 400;
             case IDEMPOTENCY_KEY_MISMATCH -> 422;
-            case IDEMPOTENCY_IN_PROGRESS, NOT_REFUNDABLE -> 409;
+            case IDEMPOTENCY_IN_PROGRESS, NOT_REFUNDABLE, PAYMENT_WINDOW_EXPIRED -> 409;
             case NOT_FOUND -> 404;
         };
         String error = exception.code() == PaymentException.Code.INVALID_REQUEST

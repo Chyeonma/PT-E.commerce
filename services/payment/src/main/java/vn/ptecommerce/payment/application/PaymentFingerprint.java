@@ -10,6 +10,7 @@ final class PaymentFingerprint {
     private PaymentFingerprint() {}
 
     static String of(ChargeCommand request) {
+        // chargeBefore controls first admission only; retries keep the same financial fingerprint.
         String normalizedJson = "{\"amount\":" + request.amount()
                 + ",\"currency\":" + quote(request.currency())
                 + ",\"method\":{\"token\":" + quote(request.method().token())

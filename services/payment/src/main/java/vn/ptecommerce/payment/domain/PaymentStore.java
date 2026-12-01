@@ -1,5 +1,6 @@
 package vn.ptecommerce.payment.domain;
 
+import java.time.Instant;
 import java.util.List;
 
 /** Atomic storage operations shared by all payment replicas. */
@@ -12,8 +13,14 @@ public interface PaymentStore extends AutoCloseable {
             long amount,
             String currency,
             String owner,
-            long leaseMs
-    ) {}
+            long leaseMs,
+            Instant chargeBefore
+    ) {
+        public NewPayment(String idempotencyKey, String requestHash, String paymentId, String orderId,
+                          long amount, String currency, String owner, long leaseMs) {
+            this(idempotencyKey, requestHash, paymentId, orderId, amount, currency, owner, leaseMs, null);
+        }
+    }
     record ClaimResult(PaymentRecord payment, boolean acquired) {}
     record RefundResult(PaymentRecord payment, boolean changed) {}
     record LedgerEntry(String paymentId, String orderId, String kind, long amount, String createdAt) {}
@@ -27,7 +34,10 @@ public interface PaymentStore extends AutoCloseable {
 
     default void init() {}
 
-    /** Acquire a new key or an expired processing lease; otherwise return the existing payment. */
+    /**
+     * Admit a new key before its deadline, or resume/replay an existing payment regardless of deadline.
+     * Return (null, false) when a new key arrives too late. Admission and the deadline check are atomic.
+     */
     ClaimResult claimPayment(NewPayment payment);
 
     /** Commit the result and its charge ledger entry together, at most once. */

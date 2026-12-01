@@ -1,11 +1,17 @@
 package vn.ptecommerce.payment.application;
 
+import java.time.Instant;
+
 import vn.ptecommerce.payment.domain.PaymentMethod;
 
 /** Valid input for the charge use case, regardless of how the caller supplied it. */
-public record ChargeCommand(String orderId, long amount, String currency, PaymentMethod method) {
+public record ChargeCommand(String orderId, long amount, String currency, PaymentMethod method, Instant chargeBefore) {
     // Orders also run in JavaScript, so amounts must fit its exact integer range.
     private static final long MAX_AMOUNT = 9_007_199_254_740_991L;
+
+    public ChargeCommand(String orderId, long amount, String currency, PaymentMethod method) {
+        this(orderId, amount, currency, method, null);
+    }
 
     public ChargeCommand {
         if (orderId == null || orderId.isEmpty()) {

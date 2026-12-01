@@ -9,6 +9,7 @@ public final class PaymentException extends RuntimeException {
         IDEMPOTENCY_KEY_REQUIRED,
         IDEMPOTENCY_KEY_MISMATCH,
         IDEMPOTENCY_IN_PROGRESS,
+        PAYMENT_WINDOW_EXPIRED,
         NOT_FOUND,
         NOT_REFUNDABLE
     }

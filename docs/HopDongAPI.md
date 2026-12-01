@@ -124,7 +124,7 @@ Trạng thái reservation: `ACTIVE → CONFIRMED | RELEASED | EXPIRED`.
 
 ```json
 Request { "orderId": "ord_...", "amount": 300000, "currency": "VND",
-          "method": { "type": "card", "token": "tok_ok" } }
+          "method": { "type": "card", "token": "tok_ok" }, "chargeBefore": "2026-12-01T10:00:30Z" }
 201     { "paymentId": "pay_...", "orderId": "ord_...", "amount": 300000, "currency": "VND",
           "status": "SUCCEEDED", "failureCode": null, "createdAt": "...", "updatedAt": "..." }
 402     { "error": "payment_declined", "payment": { ..., "status": "FAILED", "failureCode": "card_declined" } }
@@ -133,6 +133,12 @@ Request { "orderId": "ord_...", "amount": 300000, "currency": "VND",
 - Gửi lại cùng khóa → cùng status code và body như lần đầu, thêm header `Idempotent-Replayed: true`.
 - Sau khi hoàn tiền, gửi lại lệnh charge với khóa cũ vẫn trả kết quả charge ban đầu;
   dùng `GET /payments/:paymentId` để lấy trạng thái hiện tại (`REFUNDED`).
+- `chargeBefore` là hạn ISO-8601 tùy chọn để nhận thanh toán mới. Order luôn truyền hạn
+  giữ hàng. Hạn được kiểm tra nguyên tử tại Store: khóa chưa tồn tại và đã quá hạn →
+  `409 payment_window_expired`, không tạo payment/sổ cái. Khóa đã tồn tại vẫn tiếp tục
+  xử lý hoặc trả kết quả cũ, kể cả sau hạn. Trường này không nằm trong dấu vân tay
+  tài chính (orderId, amount, currency, method), nên vẫn thử lại được các khóa cũ.
+  Sai định dạng hạn → `400 bad_request`.
 - Các token giả lập (không có cổng thanh toán thật):
   - `tok_ok`: thành công.
   - `tok_declined`: bị từ chối.
@@ -171,8 +177,12 @@ Request { "customerId": "c1", "items": [{ "sku": "P1", "quantity": 2 }],
 | HTTP | Khi nào |
 |---|---|
 | 201 | Đơn mới, đã chạy đến trạng thái kết thúc (`COMPLETED`, `FAILED`, `REFUNDED`) |
-| 202 | Đơn mới nhưng còn dở (ví dụ chưa rõ kết quả thanh toán), bộ đối soát sẽ xử lý tiếp |
-| 200 | Gửi lại cùng `Idempotency-Key` → trả đơn đã có, không tạo đơn mới |
+| 202 | Đơn còn dở (kể cả gửi lại khóa cũ), bộ đối soát sẽ xử lý tiếp |
+| 200 | Gửi lại cùng `Idempotency-Key`, cùng nội dung và đơn đã kết thúc → trả đơn đã có |
+| 422 | Khóa tạo đơn đã dùng với khách hàng, giỏ hàng hoặc phương thức thanh toán khác |
+
+Số lượng và tổng tiền phải là số nguyên dương trong giới hạn chính xác của JavaScript.
+Tổng vượt giới hạn → đơn `FAILED` với `failureReason: invalid_total_amount` trước khi giữ hàng.
 
 ```json
 { "orderId": "ord_...", "state": "COMPLETED", "failureReason": null,

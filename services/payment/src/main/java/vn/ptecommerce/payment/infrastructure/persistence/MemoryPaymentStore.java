@@ -22,6 +22,9 @@ public final class MemoryPaymentStore implements PaymentStore {
         PaymentRecord existing = byKey.get(request.idempotencyKey());
 
         if (existing == null) {
+            if (request.chargeBefore() != null && !now.isBefore(request.chargeBefore())) {
+                return new ClaimResult(null, false);
+            }
             PaymentRecord payment = new PaymentRecord(
                     request.paymentId(), request.idempotencyKey(), request.requestHash(),
                     request.orderId(), request.amount(), request.currency(), PaymentStatus.PROCESSING, null,

@@ -43,6 +43,10 @@ Mã Payment chia thành `api` (HTTP), `application` (các thao tác nghiệp v�
 (dữ liệu và interface) và `infrastructure` (PostgreSQL, bộ mô phỏng, Registry, JSON).
 `PaymentApplication` khởi tạo và nối các thành phần. Xem [hướng dẫn đọc code Payment](docs/Nguoi3-Order-Payment.md#đọc-code-payment).
 
+Order cũng chia theo `api`, `application`, `domain`, `infrastructure`. `index.js` nối
+các thành phần; điều phối, đối soát và gia hạn lease là ba phần riêng. Xem
+[cấu trúc và hướng dẫn đọc code Order](docs/Nguoi3-Order-Payment.md#đọc-code-order).
+
 ## Kiểm thử và demo
 
 Chạy test trên máy cần Node.js 18+, npm và JDK 21+. Maven Wrapper nằm trong

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.time.Instant;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
@@ -42,6 +43,31 @@ abstract class PaymentStoreContract {
     PaymentStore.NewPayment input(String suffix, String owner, long leaseMs, String hash) {
         return new PaymentStore.NewPayment(orderId + suffix, hash, "pay_" + UUID.randomUUID(),
                 orderId, 300000, "VND", owner, leaseMs);
+    }
+
+    @Test void expiredAdmissionCreatesNoPaymentOrLedger() {
+        var late = new PaymentStore.NewPayment(orderId + ":late", "hash", "pay_" + UUID.randomUUID(),
+                orderId, 300000, "VND", "A", 10000, Instant.now().minusSeconds(1));
+        var result = first.claimPayment(late);
+        assertFalse(result.acquired());
+        assertNull(result.payment());
+        assertTrue(second.listByOrder(orderId).isEmpty());
+        assertTrue(second.ledgerFor(orderId).isEmpty());
+    }
+
+    @Test void admittedPaymentCanResumeAndReplayAfterDeadline() throws Exception {
+        var admitted = first.claimPayment(input(":pay", "A", 1, "hash"));
+        Thread.sleep(30);
+        var lateRetry = new PaymentStore.NewPayment(orderId + ":pay", "hash", "pay_unused",
+                orderId, 300000, "VND", "B", 10000, Instant.now().minusSeconds(1));
+        var resumed = second.claimPayment(lateRetry);
+        assertTrue(resumed.acquired());
+        assertEquals(admitted.payment().paymentId(), resumed.payment().paymentId());
+        second.completeCharge(resumed.payment().paymentId(), true, null);
+        var replay = first.claimPayment(lateRetry);
+        assertFalse(replay.acquired());
+        assertEquals(PaymentStatus.SUCCEEDED, replay.payment().status());
+        assertEquals(1, first.ledgerFor(orderId).size());
     }
 
     @Test void concurrentReplicasClaimChargeAndRefundExactlyOnce() throws Exception {

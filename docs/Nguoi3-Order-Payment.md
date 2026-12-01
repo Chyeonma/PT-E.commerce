@@ -7,14 +7,53 @@ Hiện thực khối màu tím trong [sơ đồ hệ thống](chu%20de/SoDoHeTho
 | Đường dẫn | Nội dung |
 |---|---|
 | `services/payment/` | Payment Service **Java 21/Maven**, chia thành `api`, `application`, `domain`, `infrastructure` |
-| `services/order/` | Order Orchestrator: `orchestrator.js` (máy trạng thái + đối soát), `order.js` (HTTP), `store-pg.js`, `store-memory.js` |
+| `services/order/` | Order Node.js, chia thành `api`, `application`, `domain`, `infrastructure`; `index.js` nối các thành phần |
 | `services/inventory/`, `services/pricing/` | Service thật của người 2; mỗi dịch vụ chạy 2 bản sao dùng chung FileStore trên volume |
 | `packages/service-kit/` | Tiện ích HTTP/JSON dùng chung |
 | `services/payment/src/test/` | JUnit: HTTP, chống lặp giữa các bản sao, lease, hoàn tiền và PostgreSQL |
-| `tests/order-payment.test.js` | 17 test gọi Payment **Java thật** và 2 bản sao Inventory/Pricing thật qua Registry/Gateway; JVM test dùng chung kho thanh toán trong bộ nhớ, Inventory/Pricing dùng file tạm chung |
+| `tests/order-payment.test.js` | Gọi Payment **Java thật** và 2 bản sao Inventory/Pricing thật qua Registry/Gateway; gồm mất phản hồi, phục hồi và hết hạn giữ hàng |
+| `tests/order-orchestrator.test.js`, `tests/order-store.test.js` | Kiểm tra phản hồi không hợp lệ, tổng tiền, heartbeat, tiếp quản lease và hợp đồng kho bộ nhớ |
 | `tests/pg-stores.test.js` | Test kho Order với PostgreSQL thật (bỏ qua nếu không có `DATABASE_URL`) |
 | `docker-compose.yml` | Toàn hệ thống: postgres và các dịch vụ thật, mỗi backend nghiệp vụ có 2 bản sao |
 | `scripts/demo-order.sh` | Kịch bản minh chứng đặt hàng và chống thanh toán lặp |
+
+## Đọc code Order
+
+```text
+services/order/
+├── index.js                         # Khởi tạo, đăng ký Registry, dừng dịch vụ
+├── api/
+│   └── order-server.js              # Route HTTP, mã lỗi, dữ liệu công khai
+├── application/
+│   ├── order-orchestrator.js        # Chạy từng bước của đơn hàng
+│   ├── order-reconciler.js          # Tìm và tiếp tục các đơn còn dở
+│   └── order-lease.js               # Gia hạn quyền xử lý, phát hiện mất quyền
+├── domain/
+│   ├── order.js                    # Đầu vào, dấu vân tay, tính tiền, chuyển trạng thái
+│   └── order-states.js             # Các trạng thái và chuyển tiếp hợp lệ
+└── infrastructure/
+    ├── downstream-client.js        # HTTP tới Gateway, timeout, phân loại lỗi tạm thời
+    └── persistence/
+        ├── memory-order-store.js   # Phát triển/test một tiến trình
+        └── postgres-order-store.js # Kho chia sẻ, lease nguyên tử, migration
+```
+
+Nên đọc `domain/order-states.js`, sau đó `application/order-orchestrator.js` để thấy
+luồng nghiệp vụ. `api/order-server.js` chuyển HTTP thành lời gọi `create`/`get`;
+`order-reconciler.js` gọi lại cùng luồng `drive` với đơn đang chờ. Application nhận
+Store và Downstream qua constructor; không chứa SQL, route HTTP hay lịch đối soát.
+Domain không phụ thuộc HTTP hoặc PostgreSQL. Cấu hình chạy và phụ thuộc npm vẫn ở
+gốc `services/order/`.
+
+Mỗi lần nhận đơn có một `lease_token` riêng, kể cả khi cùng `instanceId` nhận lại.
+Store chỉ cho lưu/gia hạn khi token khớp và lease chưa hết hạn. `OrderLease` gia hạn
+định kỳ trong lúc chờ HTTP; bộ đối soát nhận từng đơn ngay trước khi xử lý và mỗi đơn
+chỉ được thử một lần trong một lượt quét. Không giữ lease cho cả hàng đợi.
+
+PostgreSQL tự bổ sung `lease_token` khi khởi động. Đơn cũ chưa có `requestHash` vẫn
+được kiểm tra khóa trùng bằng dữ liệu đầu vào đã lưu. Khi triển khai, cập nhật Payment
+trước Order để hỗ trợ `chargeBefore`, và thay toàn bộ bản sao Order cũ trước khi chạy
+bản mới; worker cũ chưa kiểm tra token.
 
 ## Đọc code Payment
 
@@ -97,10 +136,13 @@ Payment dùng HTTP server của JDK, Jackson cho JSON và PostgreSQL JDBC. API, 
 
 Máy trạng thái `CREATED → PRICED → RESERVED → PAYMENT_PENDING → PAID → COMPLETED`, với các nhánh `FAILED`, `REFUND_PENDING → REFUNDED` (chi tiết ở [HopDongAPI.md §5](HopDongAPI.md#5-order--người-3)).
 
-- Đơn được lưu sau mỗi bước, và mỗi đơn có lease để tại một thời điểm chỉ một bản sao Order điều phối.
+- Đơn được lưu sau mỗi bước với token lease còn hiệu lực; heartbeat duy trì quyền xử lý trong lúc chờ dịch vụ khác.
+- Cùng khóa tạo đơn nhưng khác khách hàng, giỏ hàng hoặc phương thức thanh toán → `422 idempotency_key_mismatch`. Đơn và tổng tiền phải dùng số nguyên chính xác, dương, trong giới hạn JavaScript.
 - Lỗi tạm thời (mạng, 5xx, `409 in_progress`): thử lại ngay vài lần **cùng khóa**. Nếu vẫn lỗi, đơn dừng ở trạng thái hiện tại và trả `202`.
-- **Bộ đối soát** chạy mỗi `RECONCILE_INTERVAL_MS` trên mọi bản sao Order. Nó nhận các đơn còn dở (kể cả đơn của bản sao đã chết) và chạy tiếp.
+- **Bộ đối soát** chạy mỗi `RECONCILE_INTERVAL_MS` trên mọi bản sao Order, nhận từng đơn còn dở (kể cả đơn của bản sao đã chết) ngay trước khi chạy tiếp.
 - Giữ hàng sắp hết hạn (< `PAYMENT_SAFETY_MARGIN_MS`) → không thanh toán, giải phóng hàng.
+- Khi chưa rõ kết quả thanh toán, thử lại cùng khóa kèm `chargeBefore = reservation.expiresAt`. Payment kiểm tra hạn ngay trong thao tác nhận khóa mới: quá hạn và chưa nhận thanh toán → `409 payment_window_expired`, không tạo charge. Giao dịch đã nhận trước hạn vẫn được tiếp tục/trả lại kết quả; nếu không xác nhận được hàng thì hoàn tiền. Không dựa vào một lần GET không thấy giao dịch để kết luận an toàn.
+- HTTP thành công phải có đúng mã giao dịch, đơn hàng, số tiền, tiền tệ và trạng thái. Phản hồi charge/confirm/refund thiếu hoặc sai dữ liệu giữ đơn chờ đối soát.
 - Đã thanh toán nhưng xác nhận hàng bị `409` (hết hạn hoặc đã giải phóng) → hoàn tiền (bước bù kiểu Saga). Nhóm chọn cách này thay cho 2PC vì các dịch vụ độc lập, giao tiếp qua HTTP và không có bộ điều phối giao dịch chung.
 - Không giải phóng được giữ hàng cũng không sao, vì giữ hàng là soft-state và tự hết hạn theo TTL.
 

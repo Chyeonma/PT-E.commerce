@@ -30,6 +30,10 @@ public final class PaymentService {
         PaymentStore.NewPayment newPayment = newPayment(idempotencyKey, requestHash, request);
         PaymentStore.ClaimResult claim = store.claimPayment(newPayment);
 
+        if (claim.payment() == null) {
+            throw new PaymentException(PaymentException.Code.PAYMENT_WINDOW_EXPIRED,
+                    "reservation expired before payment was admitted");
+        }
         if (!claim.acquired()) {
             return replayOrReject(claim.payment(), requestHash);
         }
@@ -86,7 +90,8 @@ public final class PaymentService {
     private PaymentStore.NewPayment newPayment(String key, String hash, ChargeCommand request) {
         String paymentId = "pay_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         return new PaymentStore.NewPayment(
-                key, hash, paymentId, request.orderId(), request.amount(), request.currency(), instanceId, leaseMs
+                key, hash, paymentId, request.orderId(), request.amount(), request.currency(), instanceId, leaseMs,
+                request.chargeBefore()
         );
     }
 

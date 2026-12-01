@@ -12,9 +12,11 @@ const { createRegistryServer, Registry } = require('../services/registry/registr
 const { createGatewayServer } = require('../services/gateway/gateway');
 const { RegistryClient } = require('../packages/registry-client');
 const { startJavaPayment } = require('./helpers/java-payment');
-const { OrderOrchestrator, Downstream } = require('../services/order/orchestrator');
-const { MemoryOrderStore } = require('../services/order/store-memory');
-const { createOrderServer } = require('../services/order/order');
+const { OrderOrchestrator } = require('../services/order/application/order-orchestrator');
+const { OrderReconciler } = require('../services/order/application/order-reconciler');
+const { Downstream } = require('../services/order/infrastructure/downstream-client');
+const { MemoryOrderStore } = require('../services/order/infrastructure/persistence/memory-order-store');
+const { createOrderServer } = require('../services/order/api/order-server');
 const { InventoryStore, createInventoryServer } = require('../services/inventory/inventory');
 const { PricingStore, createPricingServer } = require('../services/pricing/pricing');
 
@@ -95,7 +97,8 @@ async function setup(t, { paymentReplicas = 2, payment = {}, order = {} } = {}) 
   });
   await register('order-service', 'order-1', createOrderServer({ orchestrator, instanceId: 'order-1', logger: quiet }));
 
-  return { gwUrl, paymentStore, orchestrator, inventoryStore, addPayment };
+  const reconciler = new OrderReconciler({ orchestrator, minAgeMs: 0, logger: quiet });
+  return { gwUrl, paymentStore, orchestrator, reconciler, inventoryStore, addPayment };
 }
 
 async function post(url, body, key) {
@@ -216,6 +219,13 @@ test('order: CreateOrder gửi lại cùng Idempotency-Key -> cùng đơn, khôn
   assert.strictEqual(b.status, 200);
   assert.strictEqual(b.data.orderId, a.data.orderId);
   assert.strictEqual((await paymentStore.ledgerFor()).length, 1);
+  const mismatch = await post(`${gwUrl}/orders`, newOrder({ customerId: 'other' }), 'client-dup');
+  assert.strictEqual(mismatch.status, 422);
+  assert.strictEqual(mismatch.data.error, 'idempotency_key_mismatch');
+  assert.strictEqual((await paymentStore.ledgerFor()).length, 1);
+  for (const internal of ['requestHash', 'clientKey', 'leaseToken']) {
+    assert.strictEqual(a.data[internal], undefined);
+  }
 });
 
 test('order: giỏ nhiều SKU được giữ và xác nhận qua các bản sao Inventory thật', async (t) => {
@@ -291,14 +301,45 @@ test('order: đã thanh toán nhưng giữ hàng hết hạn khi xác nhận -> 
 });
 
 test('order: Payment chưa có bản sao nào -> 202 PAYMENT_PENDING, đối soát hoàn tất khi Payment lên lại', async (t) => {
-  const { gwUrl, paymentStore, orchestrator, addPayment } = await setup(t, { paymentReplicas: 0 });
+  const { gwUrl, paymentStore, reconciler, addPayment } = await setup(t, { paymentReplicas: 0 });
   const r = await post(`${gwUrl}/orders`, newOrder());
   assert.strictEqual(r.status, 202);
   assert.strictEqual(r.data.state, 'PAYMENT_PENDING');
   assert.match(r.data.lastError, /payment outcome unknown/);
 
   await addPayment('pay-late');
-  const [done] = await orchestrator.reconcileOnce();
+  const [done] = await reconciler.runOnce();
   assert.strictEqual(done.state, 'COMPLETED');
   assert.strictEqual(await charges(paymentStore, r.data.orderId), 1);
+});
+
+test('order: Payment lên sau hạn giữ hàng -> FAILED, không tạo charge rồi refund', async (t) => {
+  const { gwUrl, paymentStore, reconciler, addPayment } = await setup(t, {
+    paymentReplicas: 0, order: { reservationTtlSeconds: 0.5, paymentSafetyMarginMs: 0 },
+  });
+  const created = await post(`${gwUrl}/orders`, newOrder(), 'late-payment');
+  assert.strictEqual(created.data.state, 'PAYMENT_PENDING');
+  const remaining = Date.parse(created.data.reservation.expiresAt) - Date.now();
+  await new Promise((resolve) => setTimeout(resolve, Math.max(0, remaining) + 100));
+  await addPayment('pay-after-expiry');
+  const [done] = await reconciler.runOnce();
+  assert.strictEqual(done.state, 'FAILED');
+  assert.strictEqual(done.failureReason, 'reservation_expired');
+  assert.deepStrictEqual(await paymentStore.ledgerFor(done.orderId), []);
+});
+
+test('order: mất kết quả charge trước hạn -> đối soát sau hạn vẫn refund đúng một lần', async (t) => {
+  const { gwUrl, paymentStore, reconciler } = await setup(t, {
+    paymentReplicas: 1, payment: { enableFaults: true },
+    order: { attempts: 1, reservationTtlSeconds: 0.5, paymentSafetyMarginMs: 0 },
+  });
+  const created = await post(`${gwUrl}/orders`, newOrder({ payment: { token: 'tok_lost_response' } }));
+  assert.strictEqual(created.data.state, 'PAYMENT_PENDING');
+  assert.strictEqual(await charges(paymentStore, created.data.orderId), 1);
+  await new Promise((resolve) => setTimeout(resolve,
+    Math.max(0, Date.parse(created.data.reservation.expiresAt) - Date.now()) + 100));
+  const [done] = await reconciler.runOnce();
+  assert.strictEqual(done.state, 'REFUNDED');
+  assert.deepStrictEqual((await paymentStore.ledgerFor(done.orderId)).map((e) => e.kind), ['charge', 'refund']);
+  assert.deepStrictEqual(await reconciler.runOnce(), []);
 });

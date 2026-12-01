@@ -77,10 +77,13 @@ public final class PostgresPaymentStore implements PaymentStore {
             PaymentRecord inserted = queryPayment(connection, """
                     INSERT INTO payments (payment_id, idempotency_key, request_hash, order_id, amount,
                                           currency, status, owner, lease_until)
-                    VALUES (?, ?, ?, ?, ?, ?, 'PROCESSING', ?, now() + ? * interval '1 millisecond')
+                    SELECT ?, ?, ?, ?, ?, ?, 'PROCESSING', ?, now() + ? * interval '1 millisecond'
+                    WHERE ?::timestamptz IS NULL OR now() < ?::timestamptz
                     ON CONFLICT (idempotency_key) DO NOTHING RETURNING *
                     """, payment.paymentId(), payment.idempotencyKey(), payment.requestHash(), payment.orderId(), payment.amount(), payment.currency(),
-                    payment.owner(), payment.leaseMs());
+                    payment.owner(), payment.leaseMs(),
+                    payment.chargeBefore() == null ? null : Timestamp.from(payment.chargeBefore()),
+                    payment.chargeBefore() == null ? null : Timestamp.from(payment.chargeBefore()));
             if (inserted != null) {
                 return new ClaimResult(inserted, true);
             }
