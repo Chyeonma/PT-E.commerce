@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <meta name="description" content="Bản thiết kế giao diện demo hệ thống đặt hàng SOA.">
+    <title>SOA Demo — Tổng quan hệ thống</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="icon-client" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="13" rx="2"/><path d="M8 21h8m-4-5v5"/></symbol>
+      <symbol id="icon-gateway" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="11" rx="2"/><path d="M7 9V4m10 5V4M7 15h.01M11 15h.01M15 15h2"/></symbol>
+      <symbol id="icon-registry" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+      <symbol id="icon-order" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="m8 11 1.5 1.5L12 10m1 2h3m-8 5h8"/></symbol>
+      <symbol id="icon-pricing" viewBox="0 0 24 24"><path d="M3 3h8l10 10-8 8L3 11Z"/><circle cx="7.5" cy="7.5" r="1"/><path d="m12 9 4 4m-6-2 4 4"/></symbol>
+      <symbol id="icon-inventory" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v11l-9 5-9-5Zm0 0 9 5 9-5M12 12v11M7.5 4.5l9 5V14"/></symbol>
+      <symbol id="icon-payment" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M6 15h4m4 0h3"/></symbol>
+    </svg>
+
+
+    <main class="page">
+      <section class="diagram-panel" aria-label="Sơ đồ hệ thống">
+        <div class="topology" id="topology">
+          <svg class="connection-layer" id="connections" aria-hidden="true"><defs>
+            <marker id="flow-arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M1 1 8 4.5 1 8" fill="none" stroke="context-stroke" stroke-width="1.4"/></marker>
+            <marker id="registration-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="m1 1 6 3-6 3" fill="none" stroke="context-stroke" stroke-width="1.1"/></marker>
+          </defs><g id="registration-paths"></g><g id="business-paths"></g></svg>
+
+          <div class="client-node" id="node-client"><span class="icon-box client-icon"><svg class="icon"><use href="#icon-client"/></svg></span><div><span class="node-title">Client</span><span class="node-caption" id="client-caption">Nguồn gửi yêu cầu</span></div><span class="status-dot dot-neutral" id="client-light"></span></div>
+
+          <div class="edge-pair joined" id="edge-pair">
+            <div class="edge-node" id="node-gateway" data-service="gateway"><span class="node-top"><span class="icon-box"><svg class="icon"><use href="#icon-gateway"/></svg></span><span><span class="node-title">Gateway</span><span class="node-caption">Định tuyến yêu cầu</span></span></span><span class="node-status"><span class="status-dot" data-health="gateway"></span><span data-activity="gateway">Sẵn sàng</span></span></div>
+            <div class="edge-node" id="node-registry" data-service="registry"><span class="node-top"><span class="icon-box"><svg class="icon"><use href="#icon-registry"/></svg></span><span><span class="node-title">Registry</span><span class="node-caption">Danh bạ dịch vụ</span></span></span><span class="node-status"><span class="status-dot" data-health="registry"></span><span data-activity="registry">8 bản sao đăng ký</span></span></div>
+          </div>
+
+          <div class="service-node order-node" id="node-order" data-service="order"><span class="node-top"><span class="icon-box order-icon"><svg class="icon"><use href="#icon-order"/></svg></span><span><span class="node-title">Order</span><span class="node-caption">Bộ điều phối · Java</span></span></span><span class="node-status"><span class="status-dot" data-health="order"></span><span data-activity="order">2/2 bản sao sẵn sàng</span></span><span class="node-foot">Đăng ký Registry <span class="tiny-dot"></span></span></div>
+
+          <div class="service-node pricing-node" id="node-pricing" data-service="pricing"><span class="node-top"><span class="icon-box"><svg class="icon"><use href="#icon-pricing"/></svg></span><span><span class="node-title">Pricing</span><span class="node-caption">Giá sản phẩm</span></span></span><span class="node-status"><span class="status-dot" data-health="pricing"></span><span data-activity="pricing">2/2 bản sao sẵn sàng</span></span><span class="node-foot">Lấy và chốt giá</span></div>
+          <div class="service-node inventory-node" id="node-inventory" data-service="inventory"><span class="node-top"><span class="icon-box"><svg class="icon"><use href="#icon-inventory"/></svg></span><span><span class="node-title">Inventory</span><span class="node-caption">Kho hàng</span></span></span><span class="node-status"><span class="status-dot" data-health="inventory"></span><span data-activity="inventory">2/2 bản sao sẵn sàng</span></span><span class="node-foot">Giữ và xác nhận hàng</span></div>
+          <div class="service-node payment-node" id="node-payment" data-service="payment"><span class="node-top"><span class="icon-box"><svg class="icon"><use href="#icon-payment"/></svg></span><span><span class="node-title">Payment</span><span class="node-caption">Thanh toán · Java</span></span></span><span class="node-status"><span class="status-dot" data-health="payment"></span><span data-activity="payment">2/2 bản sao sẵn sàng</span></span><span class="node-foot">Thanh toán và hoàn tiền</span></div>
+
+          <div class="edge-notices">
+            <section class="notice compact-notice" aria-label="Thông báo Gateway"><div class="notice-title"><h3>Gateway</h3><span class="small-tag">HTTP</span></div><div class="event-list" data-feed="gateway"></div></section>
+            <section class="notice compact-notice" aria-label="Thông báo Registry"><div class="notice-title"><h3>Registry</h3><span class="small-tag">Heartbeat</span></div><div class="event-list" data-feed="registry"></div></section>
+          </div>
+          <section class="notice order-notice" aria-label="Thông báo Order"><div class="notice-title"><h3>Order</h3><span class="small-tag">Nghiệp vụ</span></div><div class="event-list" data-feed="order"></div></section>
+          <section class="notice pricing-notice" aria-label="Thông báo Pricing"><div class="notice-title"><h3>Pricing</h3><span class="notice-label">Thông báo xử lý</span></div><div class="event-list" data-feed="pricing"></div></section>
+          <section class="notice inventory-notice" aria-label="Thông báo Inventory"><div class="notice-title"><h3>Inventory</h3><span class="notice-label">Thông báo xử lý</span></div><div class="event-list" data-feed="inventory"></div></section>
+          <section class="notice payment-notice" aria-label="Thông báo Payment"><div class="notice-title"><h3>Payment</h3><span class="notice-label">Thông báo xử lý</span></div><div class="event-list" data-feed="payment"></div></section>
+        </div>
+
+      </section>
+
+    </main>
+  </body>
+</html>

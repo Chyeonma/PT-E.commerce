@@ -1,0 +1,279 @@
+<div id="soa-topology-proposal">
+  <style>
+    #soa-topology-proposal { color-scheme: light dark; --paper:light-dark(#ffffff,#151b24); --ink:light-dark(#192c42,#e6edf5); --sub:light-dark(#52657b,#b0c0d2); --line:light-dark(#c9d5e2,#405069); --canvas:light-dark(#f4f7fb,#0d131c); --active:light-dark(#1765c1,#74b9ff); --good:light-dark(#187649,#70d6a3); --bad:light-dark(#ae3344,#ff9aab); --soft:light-dark(#e8f1ff,#22354d); font-family:system-ui,sans-serif; font-size:14px; line-height:1.45; color:var(--ink); }
+    #soa-topology-proposal * { box-sizing:border-box; }
+    #soa-topology-proposal button { font:inherit; cursor:pointer; color:inherit; }
+    #soa-topology-proposal button:disabled { opacity:.45; cursor:default; }
+    #soa-topology-proposal .app { background:var(--paper); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+    #soa-topology-proposal .top { padding:16px 20px; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; border-bottom:1px solid var(--line); padding-right:100px; }
+    #soa-topology-proposal .brand { font-size:16px; font-weight:600; }
+    #soa-topology-proposal .muted { color:var(--sub); font-size:12px; }
+    #soa-topology-proposal .toolbar { padding:12px 20px; display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+    #soa-topology-proposal .action { border:1px solid var(--line); border-radius:6px; background:var(--paper); padding:7px 11px; min-height:36px; }
+    #soa-topology-proposal .primary { background:var(--active); color:light-dark(#ffffff,#102238); border-color:var(--active); }
+    #soa-topology-proposal .layout { display:grid; grid-template-columns:minmax(0,1fr) 280px; border-top:1px solid var(--line); }
+    #soa-topology-proposal .map { position:relative; height:510px; background-color:var(--canvas); background-image:radial-gradient(var(--line) .7px,transparent .7px); background-size:16px 16px; }
+    #soa-topology-proposal .wires { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+    #soa-topology-proposal .wire { stroke:var(--line); stroke-width:1.3; fill:none; }
+    #soa-topology-proposal .wire.support { stroke-dasharray:4 5; opacity:.6; }
+    #soa-topology-proposal .wire.hot { stroke:var(--active); stroke-width:2; opacity:1; }
+    #soa-topology-proposal .node { position:absolute; left:var(--x); top:var(--y); transform:translate(-50%,-50%); width:112px; min-height:80px; padding:9px 6px; border:1px solid var(--line); border-radius:8px; background:var(--paper); text-align:center; display:grid; justify-items:center; gap:3px; }
+    #soa-topology-proposal .node[aria-pressed="true"] { border-color:var(--active); outline:2px solid var(--active); outline-offset:2px; }
+    #soa-topology-proposal .node.working { background:var(--soft); }
+    #soa-topology-proposal .node.off { opacity:.7; }
+    #soa-topology-proposal .node i,#soa-topology-proposal .node svg { width:20px; height:20px; }
+    #soa-topology-proposal .node-name { font-weight:600; }
+    #soa-topology-proposal .node-health { font-size:11px; color:var(--good); }
+    #soa-topology-proposal .node.off .node-health { color:var(--bad); }
+    #soa-topology-proposal .node-activity { font-size:11px; color:var(--sub); }
+    #soa-topology-proposal .node.working .node-activity { color:var(--active); }
+    #soa-topology-proposal .legend { display:flex; flex-wrap:wrap; gap:8px 16px; padding:10px 20px; font-size:12px; color:var(--sub); }
+    #soa-topology-proposal .inspector { border-left:1px solid var(--line); padding:16px; min-width:0; }
+    #soa-topology-proposal .inspector h3 { font-size:16px; line-height:1.4; font-weight:600; margin:0 0 3px; }
+    #soa-topology-proposal .instance-picker { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0; }
+    #soa-topology-proposal .instance { background:var(--paper); border:1px solid var(--line); border-radius:5px; padding:5px 8px; }
+    #soa-topology-proposal .instance[aria-pressed="true"] { background:var(--soft); border-color:var(--active); }
+    #soa-topology-proposal .facts { display:grid; grid-template-columns:1fr 1fr; gap:5px 12px; margin:12px 0; font-size:12px; }
+    #soa-topology-proposal .facts span:nth-child(odd) { color:var(--sub); }
+    #soa-topology-proposal .ops { display:flex; flex-wrap:wrap; gap:5px; margin:12px 0 16px; }
+    #soa-topology-proposal .ops button { padding:5px 8px; min-height:32px; }
+    #soa-topology-proposal .minor-title { font-weight:600; font-size:12px; margin:14px 0 8px; }
+    #soa-topology-proposal .request { padding:8px 0; border-top:1px solid var(--line); font-size:12px; overflow-wrap:anywhere; }
+    #soa-topology-proposal .request small { font-size:11px; color:var(--sub); }
+    #soa-topology-proposal .request .running { color:var(--active); }
+    #soa-topology-proposal .request .error { color:var(--bad); }
+    #soa-topology-proposal .foot { border-top:1px solid var(--line); padding:12px 20px; display:flex; flex-wrap:wrap; gap:6px 16px; }
+    #soa-topology-proposal .pill { color:var(--active); font-weight:600; font-size:12px; }
+    #soa-topology-proposal .below .layout { grid-template-columns:minmax(0,1fr); }
+    #soa-topology-proposal .below .inspector { border-left:0; border-top:1px solid var(--line); }
+    #soa-topology-proposal .hidden-support .support { display:none; }
+    @media(max-width:850px) {
+      #soa-topology-proposal .layout { grid-template-columns:minmax(0,1fr); }
+      #soa-topology-proposal .inspector { border-left:0; border-top:1px solid var(--line); }
+    }
+    @media(max-width:480px) {
+      #soa-topology-proposal .top { padding:12px; padding-right:95px; }
+      #soa-topology-proposal .toolbar { padding:12px; }
+      #soa-topology-proposal .map { height:700px; }
+      #soa-topology-proposal .node { width:110px; }
+      #soa-topology-proposal [data-node="client"] { left:25%;top:10%; }
+      #soa-topology-proposal [data-node="registry"] { left:75%;top:10%; }
+      #soa-topology-proposal [data-node="gateway"] { left:25%;top:30%; }
+      #soa-topology-proposal [data-node="order"] { left:75%;top:30%; }
+      #soa-topology-proposal [data-node="pricing"] { left:25%;top:50%; }
+      #soa-topology-proposal [data-node="inventory"] { left:75%;top:50%; }
+      #soa-topology-proposal [data-node="payment"] { left:75%;top:70%; }
+      #soa-topology-proposal [data-node="database"] { left:25%;top:70%; }
+      #soa-topology-proposal [data-node="files"] { left:25%;top:90%; }
+    }
+    @media(pointer:coarse) { #soa-topology-proposal .action,#soa-topology-proposal .instance { min-height:44px; } }
+  </style>
+  <div class="app" aria-label="Phác thảo tổng quan SOA">
+    <div class="top"><span class="brand">SOA Demo · Tổng quan</span><span class="muted">Phác thảo tương tác · dữ liệu mô phỏng</span></div>
+    <div class="toolbar">
+      <button type="button" class="action primary" data-action="run">Gửi POST /orders</button>
+      <button type="button" class="action" data-action="step">Đi từng bước</button>
+      <span class="muted" data-stage aria-live="polite">Sẵn sàng · chọn dịch vụ để xem chi tiết</span>
+    </div>
+    <div class="layout">
+      <div class="map" aria-label="Sơ đồ dịch vụ và kết nối thực tế dự kiến">
+        <svg class="wires" aria-hidden="true"><defs><marker id="soa-proposal-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7" fill="context-stroke"></path></marker></defs><g data-lines></g></svg>
+        <button type="button" class="node" data-node="client" style="--x:16%;--y:46%" aria-pressed="false"><i data-lucide="monitor" aria-hidden="true"></i><span class="node-name">Client</span><span class="node-health">Người gửi request</span><span class="node-activity"></span></button>
+        <button type="button" class="node" data-node="gateway" style="--x:45%;--y:46%" aria-pressed="false"><i data-lucide="router" aria-hidden="true"></i><span class="node-name">Gateway</span><span class="node-health"></span><span class="node-activity"></span></button>
+        <button type="button" class="node" data-node="registry" style="--x:24%;--y:15%" aria-pressed="false"><i data-lucide="book-open" aria-hidden="true"></i><span class="node-name">Registry</span><span class="node-health"></span><span class="node-activity"></span></button>
+        <button type="button" class="node" data-node="order" style="--x:79%;--y:14%" aria-pressed="true"><i data-lucide="clipboard-list" aria-hidden="true"></i><span class="node-name">Order</span><span class="node-health"></span><span class="node-activity"></span></button>
+        <button type="button" class="node" data-node="pricing" style="--x:79%;--y:37%" aria-pressed="false"><i data-lucide="tags" aria-hidden="true"></i><span class="node-name">Pricing</span><span class="node-health"></span><span class="node-activity"></span></button>
+        <button type="button" class="node" data-node="inventory" style="--x:79%;--y:60%" aria-pressed="false"><i data-lucide="boxes" aria-hidden="true"></i><span class="node-name">Inventory</span><span class="node-health"></span><span class="node-activity"></span></button>
+        <button type="button" class="node" data-node="payment" style="--x:79%;--y:84%" aria-pressed="false"><i data-lucide="credit-card" aria-hidden="true"></i><span class="node-name">Payment</span><span class="node-health"></span><span class="node-activity"></span></button>
+        <button type="button" class="node" data-node="database" style="--x:46%;--y:85%" aria-pressed="false"><i data-lucide="database" aria-hidden="true"></i><span class="node-name">PostgreSQL</span><span class="node-health"></span><span class="node-activity"></span></button>
+        <button type="button" class="node" data-node="files" style="--x:16%;--y:72%" aria-pressed="false"><i data-lucide="folder" aria-hidden="true"></i><span class="node-name">FileStore</span><span class="node-health">Volume dùng chung</span><span class="node-activity"></span></button>
+      </div>
+      <aside class="inspector" aria-label="Chi tiết dịch vụ được chọn">
+        <h3 data-title>Order</h3><div class="muted" data-role></div>
+        <div class="instance-picker" data-instances></div>
+        <div class="facts" data-facts></div>
+        <div class="ops" data-ops>
+          <button type="button" class="action" data-op="start">Start</button><button type="button" class="action" data-op="stop">Stop</button><button type="button" class="action" data-op="kill">Kill</button><button type="button" class="action" data-op="restart">Restart</button>
+        </div>
+        <div class="minor-title">Request · thời gian bắt đầu / xử lý</div>
+        <div data-requests aria-live="polite"></div>
+        <div class="minor-title">Thao tác gần nhất</div><div class="muted" data-last-operation>Chưa có thao tác điều khiển</div>
+      </aside>
+    </div>
+    <div class="legend"><span>Đường liền: HTTP qua Gateway</span><span>Đường đứt: Registry / lưu trữ</span><span>Đang xử lý: nút và đường được nhấn màu</span></div>
+    <div class="foot"><span class="pill" data-order-state>Chưa có đơn</span><span class="muted" data-trace>Chưa có trace</span></div>
+  </div>
+  <script>
+    (() => {
+      const root = document.getElementById('soa-topology-proposal');
+      const map = root.querySelector('.map');
+      const lineGroup = root.querySelector('[data-lines]');
+      const nodes = Object.fromEntries([...root.querySelectorAll('[data-node]')].map(node => [node.dataset.node,node]));
+      const descriptions = {client:'Nguồn gửi yêu cầu demo',gateway:'Định tuyến và thử lại request',registry:'Danh bạ và heartbeat của dịch vụ',order:'Điều phối đơn hàng · Java',pricing:'Giá sản phẩm · Node.js',inventory:'Giữ và xác nhận hàng · Node.js',payment:'Thanh toán và hoàn tiền · Java',database:'Kho đơn hàng và giao dịch',files:'Kho JSON của Inventory / Pricing'};
+      const replicas = {client:0,gateway:1,registry:1,order:2,pricing:2,inventory:2,payment:2,database:1,files:0};
+      const links = [['client','gateway','http'],['gateway','order','http'],['gateway','pricing','http'],['gateway','inventory','http'],['gateway','payment','http'],['gateway','registry','support'],['order','registry','support'],['pricing','registry','support'],['inventory','registry','support'],['payment','registry','support'],['order','database','support'],['payment','database','support'],['pricing','files','support'],['inventory','files','support']];
+      const saved = window.openai?.widgetState?.privateContent || {};
+      const design = { below:saved.below === true, supportingLinks:saved.supportingLinks !== false };
+      let selected = nodes[saved.selected] ? saved.selected : 'order';
+      let instance = 1;
+      let rows = [];
+      let phase = -1;
+      let timer = null;
+      let hot = [];
+      let sequence = 0;
+      let pausedState = null;
+      const requestCounters = {};
+      const offline = {};
+      const killedAt = {};
+      const operationLog = {};
+      const effects = [
+        ['Nhận POST /orders','CREATED',()=>{start('gateway','POST /orders');hot=['client:gateway'];}],
+        ['Gateway chuyển tới Order #1','CREATED',()=>{start('order','POST /orders');hot=['gateway:order'];}],
+        ['Order gọi Gateway lấy giá','CREATED',()=>{start('gateway','GET /pricing/prices/P1');hot=['order:gateway'];}],
+        ['Pricing #1 đang lấy giá','CREATED',()=>{start('pricing','GET /pricing/prices/P1');hot=['gateway:pricing'];}],
+        ['Đã lấy giá và chốt tổng tiền','PRICED',()=>{end('pricing',200);end('gateway',200);hot=['gateway:pricing'];}],
+        ['Order gọi Gateway giữ hàng','PRICED',()=>{start('gateway','POST /inventory/reservations');start('inventory','POST /inventory/reservations');hot=['order:gateway','gateway:inventory'];}],
+        ['Đã giữ hàng · lưu trạng thái đơn','RESERVED',()=>{end('inventory',201);end('gateway',201);hot=['order:database'];}],
+        ['Payment đang xử lý thanh toán','PAYMENT_PENDING',()=>{start('gateway','POST /payments');start('payment','POST /payments');hot=['order:gateway','gateway:payment'];}],
+        ['Đã ghi nhận một lần thanh toán','PAID',()=>{end('payment',201);end('gateway',201);hot=['payment:database'];}],
+        ['Inventory xác nhận hàng','PAID',()=>{start('gateway','POST /inventory/reservations/res_demo/confirm');start('inventory','POST /inventory/reservations/res_demo/confirm');hot=['order:gateway','gateway:inventory'];}],
+        ['Order hoàn tất · trả HTTP 201','COMPLETED',()=>{end('inventory',200);end('gateway',200);end('order',201);end('gateway',201);hot=['gateway:order','client:gateway'];}]
+      ];
+      function save() {
+        const state = {modelContent:{selectedService:selected,designOnly:true,detailPlacement:design.below?'below':'right'},privateContent:{selected,below:design.below,supportingLinks:design.supportingLinks}};
+        window.openai?.setWidgetState?.(state)?.catch?.(()=>{});
+      }
+      function stamp() { return new Date().toLocaleTimeString('vi-VN',{hour12:false}); }
+      function start(service,path) {
+        const healthy=Array.from({length:replicas[service]},(_,i)=>i+1).filter(i=>!offline[service+':'+i]);
+        if(!healthy.length) throw new Error(service);
+        const count=requestCounters[service]||0;
+        const target=healthy[count%healthy.length];
+        requestCounters[service]=count+1;
+        rows.push({service,instance:target,path,start:stamp(),clock:performance.now(),code:null,duration:null});
+      }
+      function end(service,code) {
+        const row = [...rows].reverse().find(item=>item.service===service&&item.code===null);
+        if(row) {row.code=code;row.duration=Math.round(performance.now()-row.clock);}
+      }
+      function draw() {
+        const bounds=map.getBoundingClientRect();
+        lineGroup.replaceChildren();
+        for(const [originalFrom,originalTo,type] of links) {
+          const reverse=hot.includes(originalTo+':'+originalFrom);
+          const from=reverse?originalTo:originalFrom,to=reverse?originalFrom:originalTo;
+          const a=nodes[from].getBoundingClientRect(),b=nodes[to].getBoundingClientRect();
+          const dx=b.x+b.width/2-a.x-a.width/2,dy=b.y+b.height/2-a.y-a.height/2;
+          const scaleA=Math.min(Math.abs((a.width/2+3)/(dx||.001)),Math.abs((a.height/2+3)/(dy||.001)));
+          const scaleB=Math.min(Math.abs((b.width/2+7)/(dx||.001)),Math.abs((b.height/2+7)/(dy||.001)));
+          const x1=a.x+a.width/2-bounds.x+dx*scaleA,y1=a.y+a.height/2-bounds.y+dy*scaleA;
+          const x2=b.x+b.width/2-bounds.x-dx*scaleB,y2=b.y+b.height/2-bounds.y-dy*scaleB;
+          const line=document.createElementNS('http://www.w3.org/2000/svg','path');
+          line.setAttribute('d',`M${x1},${y1} L${x2},${y2}`);
+          line.setAttribute('class',`wire ${type==='support'?'support':''} ${hot.includes(from+':'+to)?'hot':''}`);
+          line.setAttribute('marker-end','url(#soa-proposal-arrow)');
+          lineGroup.appendChild(line);
+        }
+      }
+      function render() {
+        root.querySelector('.app').classList.toggle('below',design.below);
+        root.classList.toggle('hidden-support',!design.supportingLinks);
+        for(const [name,node] of Object.entries(nodes)) {
+          const active=rows.filter(row=>row.service===name&&row.code===null).length;
+          const down=Array.from({length:replicas[name]},(_,i)=>offline[name+':'+(i+1)]).filter(Boolean).length;
+          node.setAttribute('aria-pressed',String(selected===name));
+          node.classList.toggle('working',active>0);
+          node.classList.toggle('off',replicas[name]>0&&down===replicas[name]);
+          if(replicas[name]) node.querySelector('.node-health').textContent=`${replicas[name]-down}/${replicas[name]} sẵn sàng`;
+          node.querySelector('.node-activity').textContent=active?`${active} đang xử lý`:rows.some(row=>row.service===name)?'Đã xử lý request':'Chưa có request';
+        }
+        const node=nodes[selected];
+        root.querySelector('[data-title]').textContent=node.querySelector('.node-name').textContent;
+        root.querySelector('[data-role]').textContent=descriptions[selected];
+        const picker=root.querySelector('[data-instances]');
+        picker.replaceChildren();
+        for(let i=1;i<=replicas[selected];i++) {
+          const button=document.createElement('button');
+          button.className='instance';button.type='button';button.textContent=`${selected}-${i}`;
+          button.setAttribute('aria-pressed',String(instance===i));
+          button.onclick=()=>{instance=i;render();save();};picker.appendChild(button);
+        }
+        const key=selected+':'+instance;
+        const down=Boolean(offline[key]);
+        const registryStatus=down?(killedAt[key]&&Date.now()-killedAt[key]<10000?'Còn bản ghi · chờ TTL':'Đã loại bỏ'):'Đã đăng ký';
+        const facts=root.querySelector('[data-facts]');
+        facts.replaceChildren();
+        const values=replicas[selected]?[['Container',down?'Đã dừng':'Đang chạy'],['Health',down?'Không phản hồi':'OK'],['Registry',['registry','database'].includes(selected)?'Không áp dụng':registryStatus]]:[];
+        for(const [label,value] of values) {const a=document.createElement('span'),b=document.createElement('span');a.textContent=label;b.textContent=value;facts.append(a,b);}
+        root.querySelector('[data-ops]').hidden=replicas[selected]===0;
+        for(const button of root.querySelectorAll('[data-op]')) button.disabled=button.dataset.op==='start'?!down:down;
+        root.querySelector('[data-last-operation]').textContent=operationLog[key]||'Chưa có thao tác điều khiển';
+        const list=root.querySelector('[data-requests]');list.replaceChildren();
+        const relevant=rows.filter(row=>row.service===selected&&row.instance===instance).slice(-6).reverse();
+        if(!relevant.length) {const empty=document.createElement('div');empty.className='muted';empty.textContent='Chưa có request cho bản sao này';list.appendChild(empty);}
+        for(const row of relevant) {
+          const item=document.createElement('div');item.className='request';
+          const path=document.createElement('div');path.textContent=row.path;
+          const detail=document.createElement('small');detail.textContent=`${row.start} · ${row.duration===null?'đang xử lý':row.duration+' ms'}`;
+          const status=document.createElement('div');status.className=row.code===null?'running':row.code>=400?'error':'';
+          status.textContent=row.code==='unknown'?'◇ Gián đoạn · chưa rõ kết quả':row.code===null?'● Đang xử lý':row.code>=400?'× Thất bại · HTTP '+row.code:'✓ Đã xử lý · HTTP '+row.code;
+          item.append(path,detail,status);list.appendChild(item);
+        }
+        root.querySelector('[data-order-state]').textContent=pausedState||(phase<0?'Chưa có đơn':effects[Math.min(phase,effects.length-1)][1]);
+        root.querySelector('[data-trace]').textContent=sequence?`trace-demo-${sequence} · ord_demo_${sequence}`:'Chưa có trace';
+        root.querySelector('[data-action="run"]').textContent=timer?'Tạm dừng quan sát':'Gửi POST /orders';
+        requestAnimationFrame(draw);
+      }
+      function next() {
+        if(phase<0||phase>=effects.length-1) {phase=-1;rows=[];pausedState=null;sequence++;}
+        phase++;
+        try {effects[phase][2]();root.querySelector('[data-stage]').textContent=`${phase+1}/${effects.length} · ${effects[phase][0]}`;}
+        catch(error) {
+          for(const row of rows.filter(row=>row.code===null)) {row.code='unknown';row.duration=Math.round(performance.now()-row.clock);}
+          pausedState=effects[phase][1];
+          root.querySelector('[data-stage]').textContent=`${error.message} không có bản sao sẵn sàng · request dừng ở bước hiện tại`;
+          phase=effects.length-1;
+        }
+        if(phase===effects.length-1) {clearInterval(timer);timer=null;}
+        render();save();
+      }
+      root.querySelector('[data-action="run"]').onclick=()=>{
+        if(timer) {clearInterval(timer);timer=null;render();return;}
+        next();
+        if(phase<effects.length-1) timer=setInterval(next,900);
+        render();
+      };
+      root.querySelector('[data-action="step"]').onclick=()=>{clearInterval(timer);timer=null;next();};
+      for(const [name,node] of Object.entries(nodes)) node.onclick=()=>{selected=name;instance=1;render();save();};
+      for(const button of root.querySelectorAll('[data-op]')) button.onclick=()=>{
+        const key=selected+':'+instance,action=button.dataset.op;
+        offline[key]=action==='stop'||action==='kill';
+        if(action==='kill') killedAt[key]=Date.now();else delete killedAt[key];
+        operationLog[key]=`${stamp()} · ${action} ${selected}-${instance} (mô phỏng)`;
+        const affected=rows.filter(row=>row.service===selected&&row.instance===instance&&row.code===null);
+        if(offline[key]&&affected.length) {
+          for(const row of rows.filter(row=>row.code===null)) {row.code='unknown';row.duration=Math.round(performance.now()-row.clock);}
+          pausedState=effects[Math.max(phase,0)][1];
+          root.querySelector('[data-stage]').textContent=`${selected}-${instance} đã dừng · gián đoạn request đang xử lý`;
+          phase=effects.length-1;clearInterval(timer);timer=null;hot=[];
+        }
+        render();save();
+      };
+      render();
+      new ResizeObserver(draw).observe(map);
+      window.addEventListener('openai:set_globals',event=>{
+        const restored=event.detail?.globals?.widgetState?.privateContent;
+        if(!restored) return;
+        if(nodes[restored.selected]) selected=restored.selected;
+        if(typeof restored.below==='boolean') design.below=restored.below;
+        if(typeof restored.supportingLinks==='boolean') design.supportingLinks=restored.supportingLinks;
+        render();
+      });
+      if(globalThis.Tweak) {
+        const tweak=new Tweak({container:root.querySelector('.app'),onChange:()=>{render();save();}});
+        tweak.addToggle(design,'supportingLinks',{label:'Hiện kết nối Registry và lưu trữ'});
+        tweak.addToggle(design,'below',{label:'Đặt bảng chi tiết bên dưới sơ đồ'});
+      }
+    })();
+  </script>
+</div>

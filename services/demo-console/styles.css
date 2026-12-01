@@ -1,0 +1,142 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  color: #e2e8f0;
+  background: #242c36;
+  font-synthesis: none;
+  --ink: #e2e8f0;
+  --muted: #aebaca;
+  --surface: #2d3743;
+  --surface-alt: #303b48;
+  --border: #495666;
+  --service-surface: #3b4e65;
+  --service-border: #7b91ad;
+  --service-ink: #f1f5fc;
+  --service-muted: #c1cfdf;
+  --notice-surface: #282f39;
+  --notice-border: #414b59;
+  --blue: #9ab4ff;
+  --green: #74d3a6;
+  --core-width: clamp(210px, 17vw, 260px);
+  --registry-width: clamp(115px, 10vw, 150px);
+  --service-width: clamp(215px, 18vw, 265px);
+  --column-gap: 28px;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-size: 16px; line-height: 1.5; }
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; }
+.icon-library { width: 0; height: 0; position: absolute; overflow: hidden; }
+.icon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.page { max-width: 1700px; padding: 24px 36px; margin: 0 auto; }
+
+/* The main layout follows untitled.png. Connections are drawn in the space between nodes. */
+.topology {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--core-width) var(--registry-width) var(--service-width) minmax(260px, 1fr);
+  grid-template-rows: 68px 110px repeat(3, 124px);
+  grid-template-areas:
+    "client . . ."
+    "edge edge edge-notices edge-notices"
+    ". . pricing pricing-feed"
+    "order . inventory inventory-feed"
+    "order-feed . payment payment-feed";
+  gap: 22px var(--column-gap);
+  padding: 26px 26px 30px;
+  background-image: radial-gradient(#3c4959 0.65px, transparent 0.65px);
+  background-size: 20px 20px;
+}
+.topology > :not(.connection-layer) { position: relative; z-index: 1; min-width: 0; }
+.connection-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.connection { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.business-line { stroke: #9bacbf; stroke-width: 1.5; }
+.registration-line { stroke: #a1b1c7; stroke-width: 1.2; stroke-dasharray: 4 6; opacity: .26; }
+.client-node { grid-area: client; justify-self: center; display: flex; align-items: center; gap: 11px; width: 220px; padding: 12px 15px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.client-node > .status-dot { margin-left: auto; }
+.client-icon { background: #384452 !important; color: #b7c8dd !important; }
+.edge-pair { grid-area: edge; display: grid; grid-template-columns: var(--core-width) minmax(0, 1fr); border: 1px solid var(--service-border); border-radius: 12px; overflow: hidden; background: var(--service-surface); box-shadow: 0 5px 14px #11192330, inset 0 1px 0 #dbe8ff12; font: inherit; }
+.edge-node { border: 0; background: var(--service-surface); padding: 16px 18px; text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 12px; min-width: 0; }
+.edge-node + .edge-node { border-left: 1px solid #6c8199; background: #35485f; padding-left: 16px; padding-right: 12px; }
+.edge-node + .edge-node .icon-box { width: 32px; height: 32px; }
+.edge-node + .edge-node .node-top { gap: 10px; }
+.edge-pair:not(.joined) { gap: 12px; border: 0; border-radius: 0; overflow: visible; background: transparent; box-shadow: none; }
+.edge-pair:not(.joined) .edge-node { border: 1px solid var(--service-border); border-radius: 11px; }
+.node-top { display: flex; align-items: center; gap: 12px; }
+.node-title { display: block; font-size: 16px; font-weight: 650; line-height: 1.25; letter-spacing: -.25px; color: var(--service-ink); }
+.node-caption { display: block; margin-top: 4px; font-size: 12px; color: var(--service-muted); }
+.icon-box { width: 37px; height: 37px; display: inline-grid; place-items: center; flex-shrink: 0; border-radius: 9px; background: #526c8c; color: #e2edff; }
+.order-icon { background: #4e70a0; color: #e5eeff; }
+.node-status { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--service-muted); }
+.status-dot { display: inline-block; width: 7px; height: 7px; background: var(--green); border-radius: 50%; flex-shrink: 0; }
+.dot-neutral { background: #93a0b2; }
+.dot-active { background: var(--blue); box-shadow: 0 0 0 3px #9ab4ff15; }
+.dot-down { background: #ef96a2; }
+.tiny-dot { width: 5px; height: 5px; border-radius: 50%; background: #7bad96; }
+.service-node { width: 100%; height: 100%; padding: 16px 19px 12px; display: flex; flex-direction: column; justify-content: center; gap: 11px; border: 1px solid var(--service-border); border-radius: 11px; background: var(--service-surface); text-align: left; box-shadow: 0 5px 14px #11192330, inset 0 1px 0 #dbe8ff12; font: inherit; }
+.node-foot { display: flex; align-items: center; gap: 7px; padding-top: 8px; border-top: 1px solid #7389a04d; font-size: 12px; color: var(--service-muted); }
+.order-node { grid-area: order; }
+.pricing-node { grid-area: pricing; }
+.inventory-node { grid-area: inventory; }
+.payment-node { grid-area: payment; }
+
+.edge-notices { grid-area: edge-notices; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.notice { min-width: 0; padding: 12px 16px; background: var(--notice-surface); border: 1px solid var(--notice-border); border-radius: 6px; }
+.notice-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+.notice-title h3 { font-size: 13px; font-weight: 600; color: #bfccdc; }
+.notice-title h3 > span { font-size: 12px; font-weight: 400; color: var(--muted); }
+.small-tag { font-size: 12px; background: #343e4b; border: 1px solid #485568; color: #a9b9cd; border-radius: 4px; padding: 1px 6px; }
+.notice-label { font-size: 12px; color: #a4b2c5; }
+.event-list { display: grid; gap: 6px; }
+.event { display: grid; grid-template-columns: 57px minmax(0, 1fr); align-items: baseline; gap: 10px; font-size: 13px; line-height: 1.4; }
+.event time { color: #99a9be; font-variant-numeric: tabular-nums; font-size: 12px; }
+.event-message { color: #b6c3d5; overflow-wrap: anywhere; }
+.event.is-latest .event-message { color: #e0e8f4; }
+.event.is-processing .event-message { color: #b0c5ff; }
+.pricing-notice { grid-area: pricing-feed; }
+.inventory-notice { grid-area: inventory-feed; }
+.payment-notice { grid-area: payment-feed; }
+.order-notice { grid-area: order-feed; }
+.compact-notice { padding: 11px 14px; }
+.compact-notice .event { grid-template-columns: 57px minmax(0, 1fr); gap: 8px; font-size: 12px; }
+
+@media (min-width: 1750px) {
+  .page { padding-top: 38px; }
+  .topology { column-gap: 38px; --column-gap: 38px; }
+}
+@media (max-width: 1200px) {
+  :root { --core-width: 205px; --registry-width: 105px; --service-width: 205px; --column-gap: 22px; }
+  .page { padding: 26px 24px; }
+  .topology { padding: 24px 20px; }
+  .edge-node { padding: 14px; }
+  .node-top { gap: 9px; }
+  .edge-node .icon-box { width: 30px; height: 30px; }
+  .edge-node .node-title { font-size: 14px; }
+  .edge-node .node-caption { font-size: 11px; }
+}
+@media (max-width: 1000px) {
+  .topology {
+    grid-template-columns: minmax(235px, .9fr) minmax(0, 1.3fr);
+    grid-template-rows: 70px 116px 136px repeat(3, 124px);
+    grid-template-areas: "client edge-notices" "edge edge-notices" "order order-feed" "pricing pricing-feed" "inventory inventory-feed" "payment payment-feed";
+    gap: 22px 35px;
+  }
+  .edge-pair { grid-template-columns: 1.1fr 1fr; }
+  .edge-notices { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .order-notice .notice-title h3 > span { display: none; }
+}
+@media (max-width: 650px) {
+  .page { padding: 23px 14px; }
+  .topology { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "client" "edge" "edge-notices" "order" "order-feed" "pricing" "pricing-feed" "inventory" "inventory-feed" "payment" "payment-feed"; gap: 14px; padding: 20px 15px; }
+  .connection-layer { display: none; }
+  .client-node { min-height: 65px; }
+  .edge-pair { min-height: 112px; }
+  .edge-notices { grid-template-rows: auto; gap: 12px; }
+  .edge-node { padding: 13px; }
+  .service-node { min-height: 122px; }
+  .notice { min-height: 96px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}
