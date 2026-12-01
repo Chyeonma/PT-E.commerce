@@ -23,3 +23,13 @@ CREATE TABLE IF NOT EXISTS payment_ledger (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (payment_id, kind)
 );
+
+-- Keep the charge completion time separate from later changes such as refunds.
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+UPDATE payments AS payment
+SET completed_at = COALESCE(
+    (SELECT entry.created_at FROM payment_ledger AS entry
+     WHERE entry.payment_id = payment.payment_id AND entry.kind = 'charge'),
+    payment.updated_at
+)
+WHERE payment.completed_at IS NULL AND payment.status <> 'PROCESSING';

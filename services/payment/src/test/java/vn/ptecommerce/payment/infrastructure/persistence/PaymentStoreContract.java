@@ -1,4 +1,4 @@
-package vn.ptecommerce.payment;
+package vn.ptecommerce.payment.infrastructure.persistence;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -10,6 +10,10 @@ import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import vn.ptecommerce.payment.domain.PaymentRecord;
+import vn.ptecommerce.payment.domain.PaymentStatus;
+import vn.ptecommerce.payment.domain.PaymentStore;
 
 abstract class PaymentStoreContract {
     PaymentStore first;
@@ -42,11 +46,11 @@ abstract class PaymentStoreContract {
 
     @Test void concurrentReplicasClaimChargeAndRefundExactlyOnce() throws Exception {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<Callable<PaymentStore.Begin>> requests = new ArrayList<>();
+            List<Callable<PaymentStore.ClaimResult>> requests = new ArrayList<>();
             for (int i = 0; i < 20; i++) {
                 PaymentStore store = i % 2 == 0 ? first : second;
                 String owner = "replica-" + (i % 2);
-                requests.add(() -> store.begin(input(":pay", owner, 60000, "same-request")));
+                requests.add(() -> store.claimPayment(input(":pay", owner, 60000, "same-request")));
             }
             var results = executor.invokeAll(requests);
             long acquired = 0;
@@ -59,41 +63,59 @@ abstract class PaymentStoreContract {
             }
             assertEquals(1, acquired);
             String id = paymentId;
-            var a = executor.submit(() -> first.complete(id, true, null));
-            var b = executor.submit(() -> second.complete(id, true, null));
-            assertEquals("SUCCEEDED", a.get().status());
-            assertEquals("SUCCEEDED", b.get().status());
+            var a = executor.submit(() -> first.completeCharge(id, true, null));
+            var b = executor.submit(() -> second.completeCharge(id, true, null));
+            assertEquals(PaymentStatus.SUCCEEDED, a.get().status());
+            assertEquals(PaymentStatus.SUCCEEDED, b.get().status());
             assertEquals(1, first.ledgerFor(orderId).size());
             var r1 = executor.submit(() -> first.refund(id));
             var r2 = executor.submit(() -> second.refund(id));
             assertEquals(1, (r1.get().changed() ? 1 : 0) + (r2.get().changed() ? 1 : 0));
             assertEquals(List.of("charge", "refund"), second.ledgerFor(orderId).stream().map(PaymentStore.LedgerEntry::kind).toList());
-            assertEquals("REFUNDED", second.get(id).status());
+            assertEquals(PaymentStatus.REFUNDED, second.get(id).status());
         }
     }
 
     @Test void expiredLeaseKeepsPaymentIdAndRejectsDifferentPayload() throws Exception {
-        var a = first.begin(input(":pay", "A", 1, "original"));
+        var a = first.claimPayment(input(":pay", "A", 1, "original"));
         Thread.sleep(30);
-        assertFalse(second.begin(input(":pay", "B", 10000, "changed")).acquired());
-        var b = second.begin(input(":pay", "B", 10000, "original"));
+        assertFalse(second.claimPayment(input(":pay", "B", 10000, "changed")).acquired());
+        var b = second.claimPayment(input(":pay", "B", 10000, "original"));
         assertTrue(b.acquired());
         assertEquals(a.payment().paymentId(), b.payment().paymentId());
-        assertFalse(first.begin(input(":pay", "A", 10000, "original")).acquired());
-        first.complete(a.payment().paymentId(), true, null);
-        second.complete(b.payment().paymentId(), true, null);
+        assertFalse(first.claimPayment(input(":pay", "A", 10000, "original")).acquired());
+        first.completeCharge(a.payment().paymentId(), true, null);
+        second.completeCharge(b.payment().paymentId(), true, null);
         assertEquals(1, first.ledgerFor(orderId).size());
     }
 
     @Test void declinedPaymentIsFinalAndCannotBeRefunded() throws Exception {
-        var begin = first.begin(input(":pay", "A", 60000, "hash"));
-        var failed = first.complete(begin.payment().paymentId(), false, "card_declined");
-        assertEquals("FAILED", failed.status());
+        var begin = first.claimPayment(input(":pay", "A", 60000, "hash"));
+        var failed = first.completeCharge(begin.payment().paymentId(), false, "card_declined");
+        assertEquals(PaymentStatus.FAILED, failed.status());
         assertEquals("card_declined", second.get(failed.paymentId()).failureCode());
-        assertEquals("not_refundable", second.refund(failed.paymentId()).error());
-        assertFalse(second.begin(input(":pay", "B", 60000, "hash")).acquired());
+        var refund = second.refund(failed.paymentId());
+        assertFalse(refund.changed());
+        assertEquals(PaymentStatus.FAILED, refund.payment().status());
+        assertFalse(second.claimPayment(input(":pay", "B", 60000, "hash")).acquired());
         assertTrue(first.ledgerFor(orderId).isEmpty());
         assertEquals(1, first.listByOrder(orderId).size());
         assertNull(first.refund("missing").payment());
+    }
+
+    @Test void originalChargeResultSurvivesRefund() throws Exception {
+        var claim = first.claimPayment(input(":pay", "A", 10000, "hash"));
+        PaymentRecord charged = first.completeCharge(claim.payment().paymentId(), true, null);
+        PaymentRecord original = charged.originalChargeResult();
+
+        Thread.sleep(20);
+        second.refund(charged.paymentId());
+        PaymentRecord refunded = first.get(charged.paymentId());
+
+        assertEquals(PaymentStatus.REFUNDED, refunded.status());
+        assertTrue(refunded.updatedAt().isAfter(charged.updatedAt()));
+        assertEquals(charged.completedAt(), refunded.completedAt());
+        assertEquals(original, refunded.originalChargeResult());
+        assertEquals(2, first.ledgerFor(orderId).size());
     }
 }

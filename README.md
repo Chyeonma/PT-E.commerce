@@ -39,6 +39,10 @@ giữ lại các volume. FileStore hiện phù hợp với các bản sao trên 
 | `scripts` | Demo và công cụ khởi động/kiểm thử |
 | `docs` | Hợp đồng API, hướng dẫn từng mô-đun và tài liệu môn học |
 
+Mã Payment chia thành `api` (HTTP), `application` (các thao tác nghiệp vụ), `domain`
+(dữ liệu và interface) và `infrastructure` (PostgreSQL, bộ mô phỏng, Registry, JSON).
+`PaymentApplication` khởi tạo và nối các thành phần. Xem [hướng dẫn đọc code Payment](docs/Nguoi3-Order-Payment.md#đọc-code-payment).
+
 ## Kiểm thử và demo
 
 Chạy test trên máy cần Node.js 18+, npm và JDK 21+. Maven Wrapper nằm trong

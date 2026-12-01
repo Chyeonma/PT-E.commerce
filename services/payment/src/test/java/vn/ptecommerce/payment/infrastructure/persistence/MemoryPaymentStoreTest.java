@@ -1,4 +1,6 @@
-package vn.ptecommerce.payment;
+package vn.ptecommerce.payment.infrastructure.persistence;
+
+import vn.ptecommerce.payment.domain.PaymentStore;
 
 class MemoryPaymentStoreTest extends PaymentStoreContract {
     @Override PaymentStore[] stores() {

@@ -131,6 +131,8 @@ Request { "orderId": "ord_...", "amount": 300000, "currency": "VND",
 ```
 
 - Gửi lại cùng khóa → cùng status code và body như lần đầu, thêm header `Idempotent-Replayed: true`.
+- Sau khi hoàn tiền, gửi lại lệnh charge với khóa cũ vẫn trả kết quả charge ban đầu;
+  dùng `GET /payments/:paymentId` để lấy trạng thái hiện tại (`REFUNDED`).
 - Các token giả lập (không có cổng thanh toán thật):
   - `tok_ok`: thành công.
   - `tok_declined`: bị từ chối.

@@ -6,7 +6,7 @@ Hiện thực khối màu tím trong [sơ đồ hệ thống](chu%20de/SoDoHeTho
 
 | Đường dẫn | Nội dung |
 |---|---|
-| `services/payment/` | Payment Service bằng **Java 21/Maven**: `PaymentHttpServer`, `PaymentService`, `PostgresPaymentStore`, `MemoryPaymentStore` trong `src/main/java/vn/ptecommerce/payment/` |
+| `services/payment/` | Payment Service **Java 21/Maven**, chia thành `api`, `application`, `domain`, `infrastructure` |
 | `services/order/` | Order Orchestrator: `orchestrator.js` (máy trạng thái + đối soát), `order.js` (HTTP), `store-pg.js`, `store-memory.js` |
 | `services/inventory/`, `services/pricing/` | Service thật của người 2; mỗi dịch vụ chạy 2 bản sao dùng chung FileStore trên volume |
 | `packages/service-kit/` | Tiện ích HTTP/JSON dùng chung |
@@ -15,6 +15,38 @@ Hiện thực khối màu tím trong [sơ đồ hệ thống](chu%20de/SoDoHeTho
 | `tests/pg-stores.test.js` | Test kho Order với PostgreSQL thật (bỏ qua nếu không có `DATABASE_URL`) |
 | `docker-compose.yml` | Toàn hệ thống: postgres và các dịch vụ thật, mỗi backend nghiệp vụ có 2 bản sao |
 | `scripts/demo-order.sh` | Kịch bản minh chứng đặt hàng và chống thanh toán lặp |
+
+## Đọc code Payment
+
+Các lớp Java nằm trong `services/payment/src/main/java/vn/ptecommerce/payment/`.
+`PaymentApplication.java` ở thư mục này khởi tạo các thành phần; các lớp còn lại được
+chia theo trách nhiệm. Nên đọc theo thứ tự:
+
+| Lớp | Trách nhiệm |
+|---|---|
+| `api/PaymentHttpServer` | Ghép route với từng hàm xử lý và ánh xạ lỗi nghiệp vụ sang mã HTTP |
+| `api/ChargeRequest`, `api/PaymentResponse` | Đọc JSON chính xác, chuyển request thành command; chỉ trả các trường công khai |
+| `application/ChargeCommand` | Kiểm tra dữ liệu đầu vào nghiệp vụ, dùng được cả ngoài HTTP |
+| `application/PaymentService` | Điều phối charge, refund, gửi lại và truy vấn qua interface |
+| `application/PaymentException`, `application/PaymentFingerprint` | Mã lỗi nghiệp vụ và nhận diện request trùng; không phụ thuộc HTTP/Jackson |
+| `domain/PaymentRecord`, `domain/PaymentStatus`, `domain/PaymentMethod` | Dữ liệu và trạng thái nghiệp vụ |
+| `domain/PaymentStore`, `domain/PaymentProcessor` | Interface lưu trữ nguyên tử và xử lý thanh toán; không phụ thuộc JDBC |
+| `infrastructure/persistence/` | Cài đặt Memory/PostgreSQL; đổi lỗi JDBC thành `PaymentStore.StorageException` |
+| `infrastructure/processor/` | Bộ mô phỏng theo token demo |
+| `infrastructure/discovery/`, `infrastructure/json/` | Registry client và cấu hình JSON |
+
+Luồng thanh toán: `HTTP → ChargeRequest → ChargeCommand → PaymentService → claimPayment → processor → completeCharge`.
+Khi khóa đã tồn tại, Service trả kết quả charge ban đầu hoặc lỗi đang xử lý/khác nội dung.
+Hoàn tiền cũng đi qua `PaymentService`, rồi Store cập nhật trạng thái và sổ cái trong cùng transaction.
+
+Chiều phụ thuộc: `api → application → domain`; `infrastructure` triển khai interface trong
+`domain`. `PaymentApplication` nối các cài đặt cụ thể. Test có cấu trúc tương ứng trong
+`src/test/java/vn/ptecommerce/payment/api`, `application`, `infrastructure/persistence`
+và `infrastructure/discovery`; test application dùng processor thay thế, không mở HTTP.
+
+PostgreSQL bổ sung cột `completed_at` khi khởi động và khôi phục giá trị cho dữ liệu cũ
+từ dòng `charge` trong sổ cái. Vì vậy `POST /payments` gửi lại sau khi hoàn tiền vẫn trả
+đúng trạng thái và thời điểm của charge ban đầu; `GET /payments/:id` trả trạng thái hiện tại.
 
 ## Chạy
 

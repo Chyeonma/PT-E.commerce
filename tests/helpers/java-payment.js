@@ -14,7 +14,7 @@ async function startJavaPayment(t, options = {}) {
     throw new Error('Build Java Payment first: cd services/payment && ./mvnw package');
   }
   const child = spawn(process.env.JAVA || 'java', [
-    '-cp', [jar, classes].join(delimiter), 'vn.ptecommerce.payment.PaymentTestHost',
+    '-cp', [jar, classes].join(delimiter), 'vn.ptecommerce.payment.api.PaymentTestHost',
   ], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
   let stderr = '';
   let closed = false;

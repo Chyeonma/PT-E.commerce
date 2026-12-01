@@ -1,4 +1,4 @@
-package vn.ptecommerce.payment;
+package vn.ptecommerce.payment.infrastructure.discovery;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -10,6 +10,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
+
+import vn.ptecommerce.payment.infrastructure.json.Json;
 
 class RegistryClientTest {
     @Test void registersHeartbeatsReregistersAndDeregisters() throws Exception {

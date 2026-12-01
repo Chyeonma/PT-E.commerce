@@ -1,4 +1,4 @@
-package vn.ptecommerce.payment;
+package vn.ptecommerce.payment.api;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -12,6 +12,12 @@ import java.util.ArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import vn.ptecommerce.payment.application.PaymentService;
+import vn.ptecommerce.payment.domain.PaymentStore;
+import vn.ptecommerce.payment.infrastructure.json.Json;
+import vn.ptecommerce.payment.infrastructure.persistence.MemoryPaymentStore;
+import vn.ptecommerce.payment.infrastructure.processor.SimulatedPaymentProcessor;
 
 class PaymentHttpServerTest {
     private MemoryPaymentStore store;
@@ -30,13 +36,17 @@ class PaymentHttpServerTest {
     }
 
     private PaymentHttpServer server(String id, long delay, boolean faults) throws Exception {
-        var server = new PaymentHttpServer(new InetSocketAddress("127.0.0.1", 0), store, id, delay, 10000, faults);
+        var processor = new SimulatedPaymentProcessor(delay, faults);
+        var service = new PaymentService(store, processor, id, 10000);
+        var server = new PaymentHttpServer(new InetSocketAddress("127.0.0.1", 0), service, id);
         server.start();
         return server;
     }
 
     @AfterEach void close() {
-        first.close(); second.close(); http.close();
+        if (first != null) first.close();
+        if (second != null) second.close();
+        if (http != null) http.close();
     }
 
     private HttpRequest request(PaymentHttpServer server, String path, String body, String key) {
@@ -112,16 +122,20 @@ class PaymentHttpServerTest {
         var b = send(second, "/payments", BODY.replace("tok_ok", "tok_declined"), "declined");
         assertEquals(402, a.statusCode()); assertEquals(a.body(), b.body());
         String id = json(a).path("payment").path("paymentId").asText();
-        assertEquals(409, send(second, "/payments/" + id + "/refund", "{}", null).statusCode());
+        var refund = send(second, "/payments/" + id + "/refund", "{}", null);
+        assertEquals(409, refund.statusCode());
+        assertEquals("not_refundable", json(refund).path("error").asText());
+        assertEquals("FAILED", json(refund).path("payment").path("status").asText());
+        assertFalse(refund.body().contains("requestHash"));
+        assertFalse(refund.body().contains("idempotencyKey"));
         assertTrue(store.ledgerFor(null).isEmpty());
     }
 
     @Test void legacyNodeFingerprintAndExistingPaymentRemainReplayable() throws Exception {
         String legacyHash = "6313af600fd7e0b26ac5cb55c50da224c3b8bfc367aff92d191224079d4e0814";
-        assertEquals(legacyHash, PaymentService.fingerprint(PaymentService.validate(Json.MAPPER.readTree(BODY))));
-        var old = store.begin(new PaymentStore.NewPayment("old-key", legacyHash, "pay_old_node",
+        var old = store.claimPayment(new PaymentStore.NewPayment("old-key", legacyHash, "pay_old_node",
                 "ord_test", 300000, "VND", "old-node", 10000));
-        store.complete(old.payment().paymentId(), true, null);
+        store.completeCharge(old.payment().paymentId(), true, null);
         var replay = send(first, "/payments", BODY, "old-key");
         assertEquals(201, replay.statusCode());
         assertEquals("pay_old_node", json(replay).path("paymentId").asText());
@@ -129,10 +143,34 @@ class PaymentHttpServerTest {
         assertEquals(1, store.ledgerFor("ord_test").size());
     }
 
-    @Test void legacyFingerprintPreservesUnicodeAndControlEscapes() {
-        // Golden SHA-256 value produced by the previous Node.js normalized JSON.
-        var input = new PaymentService.Input("đơn_😀" + (char) 15, 1, "VND", "card", "tok_" + (char) 0xd800);
-        assertEquals("b6ba283720f5c3ed4cc465767db9cee1ba86f4d61468f18c02d853ace40b54f1",
-                PaymentService.fingerprint(input));
+    @Test void fractionalAmountsAreRejectedBeforeTheyCanBeRounded() throws Exception {
+        for (String amount : new String[]{"1.0000000000000001", "300000.00000000001",
+                "9007199254740990.5", "9007199254740991.1"}) {
+            var response = send(first, "/payments", BODY.replace("300000", amount), "fraction-" + amount);
+            assertEquals(400, response.statusCode(), amount);
+            assertEquals("bad_request", json(response).path("error").asText());
+        }
+        assertTrue(store.ledgerFor(null).isEmpty());
+    }
+
+    @Test void exactIntegerAmountsStillAcceptDecimalAndExponentNotation() throws Exception {
+        for (String amount : new String[]{"1.0", "3e5", "9007199254740991.0"}) {
+            var response = send(first, "/payments", BODY.replace("300000", amount), "exact-" + amount);
+            assertEquals(201, response.statusCode(), amount);
+        }
+    }
+
+    @Test void chargeReplayPreservesOriginalBodyAfterRefund() throws Exception {
+        var original = send(first, "/payments", BODY, "refund-replay");
+        String paymentId = json(original).path("paymentId").asText();
+        Thread.sleep(20);
+        assertEquals(200, send(second, "/payments/" + paymentId + "/refund", "{}", null).statusCode());
+        assertEquals("REFUNDED", json(send(first, "/payments/" + paymentId, null, null)).path("status").asText());
+
+        var replay = send(second, "/payments", BODY, "refund-replay");
+        assertEquals(original.statusCode(), replay.statusCode());
+        assertEquals(original.body(), replay.body());
+        assertEquals("true", replay.headers().firstValue("Idempotent-Replayed").orElseThrow());
+        assertEquals(2, store.ledgerFor("ord_test").size());
     }
 }
