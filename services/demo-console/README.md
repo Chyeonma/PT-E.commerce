@@ -4,6 +4,10 @@ Trang HTML cục bộ dựa trên hình phác thảo `untitled.png` ở gốc d�
 Phần giao diện được phát triển trên nhánh `feature/demo-console`; các chức năng
 điều khiển dịch vụ và theo dõi request sẽ được bổ sung dần trên nhánh này.
 
+Đặc tả chức năng đang thảo luận nằm trong
+[tài liệu giao diện demo](../../docs/demo-console/README.md), gồm tương tác với dịch vụ,
+nội dung từng thành phần và quy tắc thông báo/theo dõi đơn hàng.
+
 Mở `index.html` trực tiếp bằng trình duyệt. Không cần cài thư viện hoặc build.
 Cũng có thể chạy từ gốc repo:
 
