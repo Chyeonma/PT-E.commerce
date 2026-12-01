@@ -7,53 +7,65 @@ Hiện thực khối màu tím trong [sơ đồ hệ thống](chu%20de/SoDoHeTho
 | Đường dẫn | Nội dung |
 |---|---|
 | `services/payment/` | Payment Service **Java 21/Maven**, chia thành `api`, `application`, `domain`, `infrastructure` |
-| `services/order/` | Order Node.js, chia thành `api`, `application`, `domain`, `infrastructure`; `index.js` nối các thành phần |
+| `services/order/` | Order **Java 21/Maven**, chia theo trách nhiệm; `OrderApplication` nối các thành phần |
 | `services/inventory/`, `services/pricing/` | Service thật của người 2; mỗi dịch vụ chạy 2 bản sao dùng chung FileStore trên volume |
 | `packages/service-kit/` | Tiện ích HTTP/JSON dùng chung |
 | `services/payment/src/test/` | JUnit: HTTP, chống lặp giữa các bản sao, lease, hoàn tiền và PostgreSQL |
-| `tests/order-payment.test.js` | Gọi Payment **Java thật** và 2 bản sao Inventory/Pricing thật qua Registry/Gateway; gồm mất phản hồi, phục hồi và hết hạn giữ hàng |
-| `tests/order-orchestrator.test.js`, `tests/order-store.test.js` | Kiểm tra phản hồi không hợp lệ, tổng tiền, heartbeat, tiếp quản lease và hợp đồng kho bộ nhớ |
-| `tests/pg-stores.test.js` | Test kho Order với PostgreSQL thật (bỏ qua nếu không có `DATABASE_URL`) |
+| `tests/order-payment.test.js` | Hai bản sao **Java Order**, hai bản sao **Java Payment** và Inventory/Pricing thật qua Registry/Gateway; kiểm tra mất phản hồi, đối soát và hết hạn |
+| `services/order/src/test/` | JUnit: nghiệp vụ, HTTP, Registry, Gateway client, lease, kho bộ nhớ/PostgreSQL và phục hồi đơn Node.js cũ |
 | `docker-compose.yml` | Toàn hệ thống: postgres và các dịch vụ thật, mỗi backend nghiệp vụ có 2 bản sao |
 | `scripts/demo-order.sh` | Kịch bản minh chứng đặt hàng và chống thanh toán lặp |
 
 ## Đọc code Order
 
+Toàn bộ mã Java nằm trong `services/order/src/main/java/vn/ptecommerce/order/`.
+Order là dịch vụ Maven độc lập, chạy JDK 21, HTTP server của JDK, Jackson và JDBC.
+
 ```text
 services/order/
-├── index.js                         # Khởi tạo, đăng ký Registry, dừng dịch vụ
-├── api/
-│   └── order-server.js              # Route HTTP, mã lỗi, dữ liệu công khai
-├── application/
-│   ├── order-orchestrator.js        # Chạy từng bước của đơn hàng
-│   ├── order-reconciler.js          # Tìm và tiếp tục các đơn còn dở
-│   └── order-lease.js               # Gia hạn quyền xử lý, phát hiện mất quyền
-├── domain/
-│   ├── order.js                    # Đầu vào, dấu vân tay, tính tiền, chuyển trạng thái
-│   └── order-states.js             # Các trạng thái và chuyển tiếp hợp lệ
-└── infrastructure/
-    ├── downstream-client.js        # HTTP tới Gateway, timeout, phân loại lỗi tạm thời
-    └── persistence/
-        ├── memory-order-store.js   # Phát triển/test một tiến trình
-        └── postgres-order-store.js # Kho chia sẻ, lease nguyên tử, migration
+├── pom.xml, mvnw, mvnw.cmd, .mvn/    # Build độc lập với Payment
+├── Dockerfile
+├── src/main/java/vn/ptecommerce/order/
+│   ├── OrderApplication.java         # Cấu hình, nối thành phần, khởi động và tắt
+│   ├── api/                          # Nhận HTTP, kiểm tra JSON, dữ liệu công khai
+│   ├── application/                  # Luồng nghiệp vụ, đối soát, lease và các port
+│   ├── domain/                       # Đơn hàng, trạng thái, quy tắc tiền và chống lặp
+│   └── infrastructure/
+│       ├── http/                     # Gọi Gateway bằng HTTP đồng bộ
+│       ├── persistence/              # JDBC, SQL riêng, kho bộ nhớ
+│       ├── discovery/                # Đăng ký, heartbeat và hủy đăng ký Registry
+│       └── json/                     # Cấu hình Jackson
+├── src/main/resources/order-schema.sql
+└── src/test/                         # JUnit và dữ liệu mẫu từ Node.js cũ
 ```
 
-Nên đọc `domain/order-states.js`, sau đó `application/order-orchestrator.js` để thấy
-luồng nghiệp vụ. `api/order-server.js` chuyển HTTP thành lời gọi `create`/`get`;
-`order-reconciler.js` gọi lại cùng luồng `drive` với đơn đang chờ. Application nhận
-Store và Downstream qua constructor; không chứa SQL, route HTTP hay lịch đối soát.
-Domain không phụ thuộc HTTP hoặc PostgreSQL. Cấu hình chạy và phụ thuộc npm vẫn ở
-gốc `services/order/`.
+Nên đọc theo thứ tự:
 
-Mỗi lần nhận đơn có một `lease_token` riêng, kể cả khi cùng `instanceId` nhận lại.
-Store chỉ cho lưu/gia hạn khi token khớp và lease chưa hết hạn. `OrderLease` gia hạn
-định kỳ trong lúc chờ HTTP; bộ đối soát nhận từng đơn ngay trước khi xử lý và mỗi đơn
-chỉ được thử một lần trong một lượt quét. Không giữ lease cho cả hàng đợi.
+| Lớp | Trách nhiệm |
+|---|---|
+| `domain/OrderState` | Các trạng thái và chuyển tiếp hợp lệ |
+| `domain/Order`, `OrderItem`, `Reservation`, `OrderPayment` | Snapshot đơn hàng và các dữ liệu có kiểu cụ thể |
+| `application/OrderWorkflow` | Lần lượt lấy giá, giữ hàng, thanh toán, xác nhận và hoàn tiền |
+| `application/OrderOrchestrator` | Tạo/lấy đơn và lưu kết quả sau từng bước |
+| `application/OrderLease`, `OrderReconciler` | Giữ quyền xử lý, tiếp tục đơn còn dở |
+| `application/OrderClients`, `ServiceResponse` | Giao diện có kiểu rõ ràng tới các dịch vụ khác |
+| `api/OrderHttpServer`, `CreateOrderRequest`, `OrderResponse` | Route, đọc JSON chính xác và loại token khỏi dữ liệu trả về |
+| `infrastructure/http/GatewayOrderClients` | HTTP, timeout, đọc dữ liệu phản hồi và phân loại lỗi |
+| `infrastructure/persistence/PostgresOrderStore`, `OrderQueries` | Truyền tham số và đọc kết quả; câu SQL nằm riêng trong `OrderQueries` |
 
-PostgreSQL tự bổ sung `lease_token` khi khởi động. Đơn cũ chưa có `requestHash` vẫn
-được kiểm tra khóa trùng bằng dữ liệu đầu vào đã lưu. Khi triển khai, cập nhật Payment
-trước Order để hỗ trợ `chargeBefore`, và thay toàn bộ bản sao Order cũ trước khi chạy
-bản mới; worker cũ chưa kiểm tra token.
+Các bước gọi dịch vụ là lời gọi tuần tự. Mỗi điều kiện có khối lệnh riêng, mỗi hàm
+xử lý một bước và SQL không nằm trong luồng nghiệp vụ. Snapshot được sao chép khi
+đọc/ghi Store; chỉ snapshot của driver đang giữ lease được lưu.
+
+Mỗi lần nhận đơn có một `lease_token` riêng. Store chỉ cho lưu/gia hạn khi token khớp
+và lease chưa hết hạn. Heartbeat gia hạn trong lúc chờ HTTP. Bộ đối soát nhận từng đơn
+ngay trước khi xử lý và chỉ thử mỗi đơn một lần trong một lượt quét.
+
+Java tiếp tục dùng bảng `orders` và dữ liệu JSON cũ. Dấu vân tay giữ đúng thứ tự trường
+và quy tắc escape của `JSON.stringify`; đơn chưa có hash được tính lại từ dữ liệu gốc.
+JUnit dùng fixture tạo từ Node.js để kiểm tra cả gửi lại khóa cũ và tiếp tục đơn
+`PAYMENT_PENDING` đang lưu trong PostgreSQL. Khi thay phiên bản, dừng các bản sao Order
+cũ rồi khởi động bản Java trên cùng CSDL; không cần xóa volume hay tạo lại đơn.
 
 ## Đọc code Payment
 
@@ -92,12 +104,12 @@ từ dòng `charge` trong sổ cái. Vì vậy `POST /payments` gửi lại sau 
 ```bash
 docker compose up --build -d
 sh scripts/demo-order.sh          # cần curl, jq; tự bật ENABLE_FAULTS=1 cho Payment
-npm test                          # build + JUnit Payment, rồi test tích hợp Node/Java
+npm test                          # build + JUnit Order/Payment, rồi test tích hợp Node/Java
 ```
 
-Chạy Payment trên máy: cần **JDK 21+**. Toàn bộ cấu hình Java và Maven Wrapper nằm
-trong `services/payment`, không phụ thuộc POM ở thư mục gốc. Wrapper tự tải Maven,
-không cần cài Maven riêng.
+Chạy Order/Payment trên máy cần **JDK 21+**. Mỗi dịch vụ có Maven Wrapper và POM
+riêng trong thư mục của mình, không phụ thuộc POM ở thư mục gốc. Wrapper tự tải Maven.
+Xem [hướng dẫn chạy Order](../services/order/README.md).
 
 ```bash
 cd services/payment
@@ -115,11 +127,15 @@ chạy JUnit. Kiểm thử PostgreSQL tạm cũng chạy từ thư mục gốc:
 ```bash
 # Hoặc tự tạo PostgreSQL tạm, chạy test rồi tự dọn container (cần image postgres:16-alpine):
 CONTAINER_ENGINE=podman sh scripts/test-payment-postgres.sh
+CONTAINER_ENGINE=podman sh scripts/test-order-postgres.sh
 ```
 
-`PAYMENT_TEST_DATABASE_URL` phải trỏ tới CSDL kiểm thử riêng. Các test PostgreSQL tạo bảng nếu thiếu và ghi bản ghi có mã ngẫu nhiên; không xóa dữ liệu có sẵn. `DATABASE_URL` là biến của dịch vụ khi chạy, nhận cả `postgres://...` và `jdbc:postgresql://...`.
+`PAYMENT_TEST_DATABASE_URL` và `ORDER_TEST_DATABASE_URL` phải trỏ tới CSDL kiểm thử riêng.
+Test Order tạo schema riêng theo từng test rồi chỉ xóa schema đó; test Payment ghi mã
+ngẫu nhiên và không xóa dữ liệu có sẵn. `DATABASE_URL` dùng khi chạy dịch vụ, nhận cả
+`postgres://...` và `jdbc:postgresql://...`.
 
-Payment dùng HTTP server của JDK, Jackson cho JSON và PostgreSQL JDBC. API, biến môi trường, tên đăng ký `payment-service`, schema PostgreSQL và cách băm nội dung chống lặp giữ tương thích với dữ liệu trước đây. Registry/Gateway, Order và Inventory/Pricing dùng Node.js. Dockerfile Payment build nhiều giai đoạn và chạy JRE 21 bằng user không có quyền root. Cấu hình mặc định tắt giả lập lỗi; script demo Order bật nó khi khởi động hệ thống.
+Payment dùng HTTP server của JDK, Jackson cho JSON và PostgreSQL JDBC. API, biến môi trường, tên đăng ký `payment-service`, schema PostgreSQL và cách băm nội dung chống lặp giữ tương thích với dữ liệu trước đây. Order cũng dùng Java 21; Registry/Gateway và Inventory/Pricing dùng Node.js. Dockerfile Payment build nhiều giai đoạn và chạy JRE 21 bằng user không có quyền root. Cấu hình mặc định tắt giả lập lỗi; script demo Order bật nó khi khởi động hệ thống.
 
 ## Chống tính tiền hai lần (Mục 2.2.1, 10.6.2)
 
@@ -151,7 +167,7 @@ Máy trạng thái `CREATED → PRICED → RESERVED → PAYMENT_PENDING → PAID
 | Dịch vụ | Biến |
 |---|---|
 | Payment | `PORT`, `REGISTRY_URL`, `DATABASE_URL`, `PAYMENT_PROCESSING_MS` (0), `PAYMENT_LEASE_MS` (10000), `ENABLE_FAULTS` |
-| Order | `PORT`, `REGISTRY_URL`, `GATEWAY_URL`, `DATABASE_URL`, `RESERVATION_TTL_SECONDS` (30), `PAYMENT_SAFETY_MARGIN_MS` (1000), `DOWNSTREAM_TIMEOUT_MS` (5000), `ORDER_LEASE_MS` (15000), `RECONCILE_INTERVAL_MS` (5000), `RECONCILE_MIN_AGE_MS` (3000) |
+| Order | `PORT`, `REGISTRY_URL`, `GATEWAY_URL`, `DATABASE_URL`, `RESERVATION_TTL_SECONDS` (30), `PAYMENT_SAFETY_MARGIN_MS` (1000), `DOWNSTREAM_TIMEOUT_MS` (5000), `DOWNSTREAM_ATTEMPTS` (3), `RETRY_DELAY_MS` (200), `ORDER_LEASE_MS` (15000), `RECONCILE_INTERVAL_MS` (5000), `RECONCILE_MIN_AGE_MS` (3000) |
 
 Không đặt `DATABASE_URL` → dùng kho trong bộ nhớ. Chỉ an toàn khi chạy **một** bản sao.
 

@@ -1,13 +1,13 @@
-# Build từ thư mục gốc repo: docker build -f services/order/Dockerfile .
-FROM node:20-alpine
+# Build: docker build services/order
+FROM maven:3.9.16-eclipse-temurin-21 AS build
+WORKDIR /build
+COPY pom.xml ./
+COPY src/main ./src/main
+RUN mvn -B -ntp -DskipTests package
+
+FROM eclipse-temurin:21-jre
 WORKDIR /app
-ENV NODE_ENV=production
-COPY packages/registry-client ./packages/registry-client
-COPY packages/service-kit ./packages/service-kit
-COPY services/order/package*.json ./services/order/
-WORKDIR /app/services/order
-RUN npm install --omit=dev --no-audit --no-fund
-COPY services/order ./
+COPY --from=build /build/target/order-service.jar /app/order-service.jar
 EXPOSE 3000
-USER node
-CMD ["node", "index.js"]
+USER 10001:10001
+ENTRYPOINT ["java", "-jar", "/app/order-service.jar"]

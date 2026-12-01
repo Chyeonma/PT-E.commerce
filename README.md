@@ -29,13 +29,13 @@ giữ lại các volume. FileStore hiện phù hợp với các bản sao trên 
 |---|---|
 | `services/registry`, `services/gateway` | Danh bạ, heartbeat, định tuyến, round-robin và retry |
 | `services/inventory`, `services/pricing` | Tồn kho, giữ hàng có TTL, giá sản phẩm; Node.js |
-| `services/order` | HTTP API, máy trạng thái, đối soát và các kho đơn hàng; Node.js |
+| `services/order` | Order Java 21: API, điều phối, đối soát, PostgreSQL và Maven Wrapper riêng |
 | `services/payment` | Payment Java 21: mã nguồn, test, `pom.xml`, `mvnw`, `mvnw.cmd` và `.mvn/` |
 | `packages/registry-client` | Client đăng ký dịch vụ cho Node.js |
 | `packages/file-store` | Kho JSON có khóa liên tiến trình và ghi nguyên tử |
 | `packages/service-kit` | Tiện ích HTTP/JSON dùng chung cho Node.js |
 | `tests` | Test Node.js và tích hợp các service thật qua Gateway |
-| `services/payment/src/test` | JUnit cho HTTP, kho thanh toán và registry client Java |
+| `services/order/src/test`, `services/payment/src/test` | JUnit cho nghiệp vụ, HTTP, kho dữ liệu, Registry và tương thích dữ liệu cũ |
 | `scripts` | Demo và công cụ khởi động/kiểm thử |
 | `docs` | Hợp đồng API, hướng dẫn từng mô-đun và tài liệu môn học |
 
@@ -43,19 +43,20 @@ Mã Payment chia thành `api` (HTTP), `application` (các thao tác nghiệp v�
 (dữ liệu và interface) và `infrastructure` (PostgreSQL, bộ mô phỏng, Registry, JSON).
 `PaymentApplication` khởi tạo và nối các thành phần. Xem [hướng dẫn đọc code Payment](docs/Nguoi3-Order-Payment.md#đọc-code-payment).
 
-Order cũng chia theo `api`, `application`, `domain`, `infrastructure`. `index.js` nối
+Order cũng chia theo `api`, `application`, `domain`, `infrastructure`. `OrderApplication` nối
 các thành phần; điều phối, đối soát và gia hạn lease là ba phần riêng. Xem
 [cấu trúc và hướng dẫn đọc code Order](docs/Nguoi3-Order-Payment.md#đọc-code-order).
 
 ## Kiểm thử và demo
 
 Chạy test trên máy cần Node.js 18+, npm và JDK 21+. Maven Wrapper nằm trong
-`services/payment`; Payment là dự án Maven độc lập. Các lệnh npm dưới đây chạy từ
-thư mục gốc và tự gọi Maven trong Payment.
+`services/payment` và `services/order`; mỗi dịch vụ là dự án Maven độc lập.
+Các lệnh npm dưới đây chạy từ thư mục gốc; `npm test` build và chạy JUnit cả hai dịch vụ trước khi test tích hợp.
 
 ```sh
 npm test                         # Build và test Java, rồi test Node.js/tích hợp
 npm run test:payment             # Chỉ JUnit Payment
+npm run test:order               # Chỉ JUnit Order
 npm run demo:registry            # Thêm bản sao và kiểm tra round-robin
 npm run demo:inventory           # Tranh mua sản phẩm cuối cùng, hết TTL
 npm run demo:order               # Đặt hàng, mất phản hồi, chống thanh toán lặp
@@ -70,10 +71,10 @@ Test PostgreSQL được bật khi có DB kiểm thử riêng:
 
 ```sh
 PAYMENT_TEST_DATABASE_URL=postgres://user:password@localhost:5432/test_db npm run test:payment
-npm ci --prefix services/order
-DATABASE_URL=postgres://user:password@localhost:5432/test_db node --test tests/pg-stores.test.js
+ORDER_TEST_DATABASE_URL=postgres://user:password@localhost:5432/test_db npm run test:order
 # Hoặc tạo PostgreSQL tạm cho JUnit rồi tự dọn container:
 CONTAINER_ENGINE=podman sh scripts/test-payment-postgres.sh
+CONTAINER_ENGINE=podman sh scripts/test-order-postgres.sh
 ```
 
 Không đặt biến DB thì các test PostgreSQL được bỏ qua. Các kho bộ nhớ vẫn được dùng

@@ -181,7 +181,7 @@ Request { "customerId": "c1", "items": [{ "sku": "P1", "quantity": 2 }],
 | 200 | Gửi lại cùng `Idempotency-Key`, cùng nội dung và đơn đã kết thúc → trả đơn đã có |
 | 422 | Khóa tạo đơn đã dùng với khách hàng, giỏ hàng hoặc phương thức thanh toán khác |
 
-Số lượng và tổng tiền phải là số nguyên dương trong giới hạn chính xác của JavaScript.
+Số lượng và tổng tiền phải là số nguyên dương, tối đa `9007199254740991`, để các dịch vụ Java/Node.js cùng xử lý chính xác.
 Tổng vượt giới hạn → đơn `FAILED` với `failureReason: invalid_total_amount` trước khi giữ hàng.
 
 ```json

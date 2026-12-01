@@ -12,11 +12,7 @@ const { createRegistryServer, Registry } = require('../services/registry/registr
 const { createGatewayServer } = require('../services/gateway/gateway');
 const { RegistryClient } = require('../packages/registry-client');
 const { startJavaPayment } = require('./helpers/java-payment');
-const { OrderOrchestrator } = require('../services/order/application/order-orchestrator');
-const { OrderReconciler } = require('../services/order/application/order-reconciler');
-const { Downstream } = require('../services/order/infrastructure/downstream-client');
-const { MemoryOrderStore } = require('../services/order/infrastructure/persistence/memory-order-store');
-const { createOrderServer } = require('../services/order/api/order-server');
+const { startJavaOrder } = require('./helpers/java-order');
 const { InventoryStore, createInventoryServer } = require('../services/inventory/inventory');
 const { PricingStore, createPricingServer } = require('../services/pricing/pricing');
 
@@ -90,15 +86,18 @@ async function setup(t, { paymentReplicas = 2, payment = {}, order = {} } = {}) 
   const gwUrl = `http://127.0.0.1:${await listen(gateway)}`;
   closers.push(closeServer(gateway));
 
-  const orchestrator = new OrderOrchestrator({
-    store: new MemoryOrderStore(),
-    downstream: new Downstream({ baseUrl: gwUrl, timeoutMs: 3000 }),
-    instanceId: 'order-1', retryDelayMs: 20, logger: quiet, ...order,
-  });
-  await register('order-service', 'order-1', createOrderServer({ orchestrator, instanceId: 'order-1', logger: quiet }));
-
-  const reconciler = new OrderReconciler({ orchestrator, minAgeMs: 0, logger: quiet });
-  return { gwUrl, paymentStore, orchestrator, reconciler, inventoryStore, addPayment };
+  const orderHost = await startJavaOrder(t, { gatewayUrl: gwUrl, ...order });
+  for (let index = 1; index <= 2; index++) {
+    const instanceId = `order-${index}`;
+    const port = await orderHost.addServer(instanceId);
+    const registration = new RegistryClient({
+      registryUrl, serviceName: 'order-service', instanceId, host: '127.0.0.1', port,
+      handleSignals: false, logger: quiet,
+    });
+    await registration.register();
+  }
+  const reconciler = { runOnce: () => orderHost.reconcileOnce() };
+  return { gwUrl, paymentStore, reconciler, inventoryStore, addPayment };
 }
 
 async function post(url, body, key) {
@@ -218,6 +217,7 @@ test('order: CreateOrder gửi lại cùng Idempotency-Key -> cùng đơn, khôn
   const b = await post(`${gwUrl}/orders`, newOrder(), 'client-dup');
   assert.strictEqual(b.status, 200);
   assert.strictEqual(b.data.orderId, a.data.orderId);
+  assert.notStrictEqual(a.headers.get('x-served-by'), b.headers.get('x-served-by'), 'gửi lại qua bản sao Java Order khác');
   assert.strictEqual((await paymentStore.ledgerFor()).length, 1);
   const mismatch = await post(`${gwUrl}/orders`, newOrder({ customerId: 'other' }), 'client-dup');
   assert.strictEqual(mismatch.status, 422);

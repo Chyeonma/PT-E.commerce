@@ -99,8 +99,8 @@ services:
 
   order-service:
     build:
-      context: .
-      dockerfile: services/order/Dockerfile
+      context: ./services/order
+      dockerfile: Dockerfile
     environment:
       PORT: 3000
       REGISTRY_URL: http://registry:4000
