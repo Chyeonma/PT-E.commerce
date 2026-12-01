@@ -2,29 +2,22 @@
 # Demo minh chứng người 3: gửi lại yêu cầu thanh toán sau khi mất phản hồi vẫn trả kết quả
 # phù hợp và chỉ ghi nhận MỘT lần tính tiền; cộng thêm luồng đặt hàng và các nhánh lỗi.
 # Yêu cầu: docker compose, curl, jq.
-set -e
-GW=${GW:-http://localhost:8080}
-COMPOSE="docker compose -f docker-compose.yml -f docker-compose.nguoi3.yml"
-RUN=$(date +%s)
+. "$(dirname -- "$0")/demo-common.sh"
+export ENABLE_FAULTS=1
 
 pay() { # pay <key> <orderId> <token>
-  curl -s -D /tmp/demo-n3-headers -X POST "$GW/payments" -H 'content-type: application/json' \
+  curl -s -D "$demo_tmp/headers" -X POST "$GW/payments" -H 'content-type: application/json' \
     -H "Idempotency-Key: $1" \
     -d "{\"orderId\":\"$2\",\"amount\":300000,\"currency\":\"VND\",\"method\":{\"type\":\"card\",\"token\":\"$3\"}}"
 }
-hdr() { grep -i "^$1:" /tmp/demo-n3-headers | tr -d '\r' | sed 's/^[^:]*: //'; }
+hdr() { grep -i "^$1:" "$demo_tmp/headers" | tr -d '\r' | sed 's/^[^:]*: //'; }
 charges() { curl -s "$GW/payments/_ledger?orderId=$1" | jq '.charges'; }
 
-if [ "${SKIP_UP:-0}" != "1" ]; then
-  echo "== 0. Khởi động hệ thống (registry, gateway, postgres, 2 inventory, 2 pricing, 2 payment, 2 order)"
-  $COMPOSE up --build -d
-  echo "   chờ các dịch vụ đăng ký vào registry..."
-  for _ in $(seq 1 30); do
-    n=$(curl -s "$GW/gateway/routes" 2>/dev/null | jq '[.routes[].instances | length] | min' 2>/dev/null || echo 0)
-    [ "${n:-0}" -ge 1 ] && break
-    sleep 1
-  done
-fi
+echo "== 0. Khởi động toàn hệ thống và chờ các dịch vụ đăng ký"
+start_demo
+for service_name in inventory-service pricing-service payment-service order-service; do
+  wait_instances "$service_name" 2
+done
 curl -s "$GW/gateway/routes" | jq -r '.routes[] | "   \(.service): \([.instances[].instanceId] | join(", "))"'
 
 echo
@@ -32,7 +25,7 @@ echo "== 1. MINH CHỨNG: thanh toán bị mất phản hồi rồi được g�
 ORD="ord_demo_lost_$RUN"
 echo "-- 1a. Gửi trực tiếp tới 1 bản sao Payment (không qua gateway), token tok_lost_response:"
 set +e
-$COMPOSE exec -T gateway node -e '
+compose exec -T gateway node -e '
   (async () => {
     const orderId = process.argv[1];
     const registry = process.env.REGISTRY_URL;
@@ -61,18 +54,18 @@ for i in $(seq 1 10); do
   ( curl -s -o /dev/null -w '%{http_code}\n' -X POST "$GW/payments" -H 'content-type: application/json' \
       -H "Idempotency-Key: $ORD:pay" \
       -d "{\"orderId\":\"$ORD\",\"amount\":300000,\"currency\":\"VND\",\"method\":{\"token\":\"tok_ok\"}}" ) &
-done > /tmp/demo-n3-codes
+done > "$demo_tmp/codes"
 wait
-echo "   mã HTTP: $(sort /tmp/demo-n3-codes | uniq -c | tr '\n' ' ')  (201 = xử lý, 409 = đang xử lý)"
+echo "   mã HTTP: $(sort "$demo_tmp/codes" | uniq -c | tr '\n' ' ')  (201 = xử lý, 409 = đang xử lý)"
 echo "   sổ cái: charges = $(charges "$ORD")"
 
 echo
 echo "== 3. Đặt hàng hoàn chỉnh qua gateway (Order -> Pricing -> Inventory -> Payment -> Inventory)"
 curl -s -X POST "$GW/orders" -H 'content-type: application/json' -H "Idempotency-Key: client-$RUN-1" \
   -d '{"customerId":"c1","items":[{"sku":"P1","quantity":2}],"payment":{"type":"card","token":"tok_ok"}}' \
-  > /tmp/demo-n3-order
-jq -c '{orderId, state, totalAmount, history: [.history[].state]}' /tmp/demo-n3-order
-OID=$(jq -r .orderId /tmp/demo-n3-order)
+  > "$demo_tmp/order"
+jq -c '{orderId, state, totalAmount, history: [.history[].state]}' "$demo_tmp/order"
+OID=$(jq -r .orderId "$demo_tmp/order")
 echo "   sổ cái: charges = $(charges "$OID")"
 echo "-- Gửi lại CreateOrder cùng Idempotency-Key -> cùng đơn:"
 curl -s -X POST "$GW/orders" -H 'content-type: application/json' -H "Idempotency-Key: client-$RUN-1" \
@@ -83,9 +76,9 @@ echo
 echo "== 4. Đơn có thanh toán mất phản hồi -> gateway tự gửi lại sang bản sao khác (có Idempotency-Key)"
 curl -s -X POST "$GW/orders" -H 'content-type: application/json' \
   -d '{"customerId":"c1","items":[{"sku":"P2","quantity":1}],"payment":{"token":"tok_lost_response"}}' \
-  > /tmp/demo-n3-order
-jq -c '{orderId, state}' /tmp/demo-n3-order
-echo "   sổ cái: charges = $(charges "$(jq -r .orderId /tmp/demo-n3-order)")"
+  > "$demo_tmp/order"
+jq -c '{orderId, state}' "$demo_tmp/order"
+echo "   sổ cái: charges = $(charges "$(jq -r .orderId "$demo_tmp/order")")"
 
 echo
 echo "== 5. Các nhánh lỗi"
@@ -98,5 +91,5 @@ curl -s -X POST "$GW/orders" -H 'content-type: application/json' \
 curl -s "$GW/inventory/stock/P1" | jq -c .
 
 echo
-echo "Xong. Xem log: $COMPOSE logs payment-service order-service | tail -40"
-echo "Dừng:       $COMPOSE down"
+echo "Xong. Xem log: docker compose logs --tail=40 payment-service order-service"
+echo "Dừng:       docker compose down"

@@ -17,7 +17,7 @@ Hiện thực khối **"Kho và định giá · Người 2"** trong [sơ đồ h
 | `services/pricing/` | **Pricing Service** (`pricing-service`): tra cứu giá, báo giá theo số lượng/danh sách, cập nhật giá |
 | `services/inventory/` | **Inventory Service** (`inventory-service`): quản lý tồn kho, giữ hàng có TTL (`ReserveStock`), xác nhận (`ConfirmReservation`), hủy giữ hàng (`ReleaseReservation`) |
 | `tests/inventory-pricing.test.js` | Bộ kiểm thử tự động cho `FileStore`, `PricingService`, `InventoryService`, tranh chấp đồng thời và hết hạn TTL |
-| `scripts/demo-nguoi2.sh` | Kịch bản demo 2 minh chứng hoàn thành của Người 2 qua Docker Compose & Gateway |
+| `scripts/demo-inventory.sh` | Kịch bản demo 2 minh chứng hoàn thành của Người 2 qua Docker Compose & Gateway |
 
 ---
 
@@ -91,9 +91,9 @@ node --test tests/inventory-pricing.test.js
 
 ### Chạy bằng Docker Compose & Kịch bản minh chứng
 ```bash
-./scripts/demo-nguoi2.sh
+sh scripts/demo-inventory.sh
 ```
 
-Kịch bản `./scripts/demo-nguoi2.sh` tự động kiểm chứng cả 2 yêu cầu minh chứng trong đề bài:
+Kịch bản `sh scripts/demo-inventory.sh` cần Docker Compose, curl, jq và kiểm chứng cả 2 yêu cầu minh chứng trong đề bài:
 1. **Tranh chấp đồng thời trên sản phẩm cuối cùng (`P_LAST`, `totalStock = 1`):** Bắn 2 request `POST /inventory/reserve` song song qua Gateway tới các bản sao `inventory-service` $\rightarrow$ chỉ 1 request nhận `201 Created`, request kia nhận `409 insufficient_stock`.
 2. **Tự động giải phóng hàng khi hết TTL (`ttlSeconds = 3`):** Ngay sau khi giữ, `availableStock = 0`; sau 4 giây không xác nhận, bản ghi tự chuyển sang `EXPIRED` và `availableStock` tự quay về `1` để đơn hàng mới giữ và `confirm` thành công.

@@ -17,6 +17,7 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const path = require('node:path');
 const { FileStore } = require('../../packages/file-store');
+const { sendJson, readJson } = require('../../packages/service-kit');
 
 const DEFAULT_RESERVATION_TTL_SECONDS = 30;
 const MAX_RESERVATION_TTL_SECONDS = 3600;
@@ -433,33 +434,6 @@ class InventoryStore {
   }
 }
 
-function sendJson(res, status, body, headers = {}) {
-  const data = JSON.stringify(body);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(data),
-    ...headers,
-  });
-  res.end(data);
-}
-
-function readJson(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8');
-      if (!raw) return resolve({});
-      try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(httpError(400, 'invalid_json', 'Request body is not valid JSON'));
-      }
-    });
-    req.on('error', reject);
-  });
-}
-
 function createInventoryHandler({
   store = new InventoryStore(),
   instanceId = 'inventory-service-local',
@@ -504,9 +478,6 @@ function createInventoryHandler({
         (normalized[0] === 'reserve' || normalized[0] === 'reservations')
       ) {
         const body = await readJson(req);
-        if (!body || typeof body !== 'object' || Array.isArray(body)) {
-          throw httpError(400, 'bad_request', 'body must be a JSON object');
-        }
         const idempotencyKey = req.headers['idempotency-key'] || body.idempotencyKey || null;
         if (normalized[0] === 'reservations' && ('items' in body || !('productId' in body || 'sku' in body))) {
           const result = await store.reserveItems({ ...body, idempotencyKey });
@@ -593,7 +564,7 @@ function createInventoryHandler({
     } catch (err) {
       const status = err.status || 500;
       return sendJson(res, status, {
-        error: err.code || (status === 400 ? 'bad_request' : 'internal_error'),
+        error: err.code || err.error || (status === 400 ? 'bad_request' : 'internal_error'),
         message: err.message,
         ...(err.extra || {}),
         instanceId,

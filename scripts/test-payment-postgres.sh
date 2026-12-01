@@ -25,4 +25,4 @@ done
 db_port=$("$engine" port "$container_name" 5432/tcp | sed -n 's/^127\.0\.0\.1://p')
 case "$db_port" in ''|*[!0-9]*) echo 'Cannot determine PostgreSQL test port' >&2; exit 1 ;; esac
 PAYMENT_TEST_DATABASE_URL="postgres://payment_test:payment_test@127.0.0.1:$db_port/payment_test" \
-  ./mvnw -B -ntp verify "$@"
+  ./services/payment/mvnw -f services/payment/pom.xml -B -ntp verify "$@"

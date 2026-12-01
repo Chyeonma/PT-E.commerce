@@ -130,7 +130,7 @@ class PaymentHttpServerTest {
     }
 
     @Test void legacyFingerprintPreservesUnicodeAndControlEscapes() {
-        // Golden value produced by the previous service-kit/canonicalJson + sha256.
+        // Golden SHA-256 value produced by the previous Node.js normalized JSON.
         var input = new PaymentService.Input("đơn_😀" + (char) 15, 1, "VND", "card", "tok_" + (char) 0xd800);
         assertEquals("b6ba283720f5c3ed4cc465767db9cee1ba86f4d61468f18c02d853ace40b54f1",
                 PaymentService.fingerprint(input));

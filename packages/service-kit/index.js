@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Tiện ích HTTP dùng chung cho Order, Payment và dev-stubs (người 3).
+ * Tiện ích HTTP/JSON dùng chung cho các dịch vụ Node.js.
  * Không phụ thuộc thư viện ngoài.
  */
 
@@ -85,17 +85,4 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** JSON có thứ tự khóa cố định để băm nội dung request. */
-function canonicalJson(value) {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (value && typeof value === 'object') {
-    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
-function sha256(text) {
-  return crypto.createHash('sha256').update(text).digest('hex');
-}
-
-module.exports = { sendJson, sendError, HttpError, readJson, jsonHandler, newId, sleep, canonicalJson, sha256 };
+module.exports = { sendJson, sendError, HttpError, readJson, jsonHandler, newId, sleep };

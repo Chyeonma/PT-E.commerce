@@ -14,6 +14,7 @@
  */
 
 const http = require('http');
+const { sendJson } = require('../../packages/service-kit');
 
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS']);
 const HOP_BY_HOP = new Set([
@@ -99,16 +100,6 @@ function matchRoute(routes, pathname) {
     }
   }
   return best;
-}
-
-function sendJson(res, status, body, extraHeaders = {}) {
-  const data = JSON.stringify(body);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(data),
-    ...extraHeaders,
-  });
-  res.end(data);
 }
 
 function readBody(req) {

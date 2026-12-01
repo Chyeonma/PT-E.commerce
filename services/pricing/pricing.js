@@ -18,6 +18,7 @@
 const http = require('node:http');
 const path = require('node:path');
 const { FileStore } = require('../../packages/file-store');
+const { sendJson, readJson } = require('../../packages/service-kit');
 
 const DEFAULT_PRODUCTS = {
   P1: { productId: 'P1', name: 'Mechanical Keyboard', unitPrice: 1500000, currency: 'VND' },
@@ -116,32 +117,6 @@ class PricingStore {
   }
 }
 
-function sendJson(res, status, body) {
-  const data = JSON.stringify(body);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(data),
-  });
-  res.end(data);
-}
-
-function readJson(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8');
-      if (!raw) return resolve({});
-      try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(httpError(400, 'invalid_json', 'Request body is not valid JSON'));
-      }
-    });
-    req.on('error', reject);
-  });
-}
-
 function createPricingHandler({
   store = new PricingStore(),
   instanceId = 'pricing-service-local',
@@ -211,7 +186,7 @@ function createPricingHandler({
     } catch (err) {
       const status = err.status || 500;
       return sendJson(res, status, {
-        error: err.code || (status === 400 ? 'bad_request' : 'internal_error'),
+        error: err.code || err.error || (status === 400 ? 'bad_request' : 'internal_error'),
         message: err.message,
         ...(err.extra || {}),
         instanceId,

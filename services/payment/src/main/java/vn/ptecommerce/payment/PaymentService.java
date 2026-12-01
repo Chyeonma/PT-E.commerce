@@ -75,7 +75,7 @@ final class PaymentService {
         return new Input(orderId, value, currency, type, token);
     }
 
-    /** Sorted normalized JSON matches service-kit/canonicalJson so old stored keys can be replayed. */
+    /** Sorted normalized JSON preserves the previous Node.js request hashes for existing keys. */
     static String fingerprint(Input input) {
         String normalized = "{\"amount\":" + input.amount() + ",\"currency\":" + canonicalString(input.currency())
                 + ",\"method\":{\"token\":" + canonicalString(input.token()) + ",\"type\":" + canonicalString(input.type())

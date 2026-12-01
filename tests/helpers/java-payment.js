@@ -11,7 +11,7 @@ async function startJavaPayment(t, options = {}) {
   const jar = resolve(root, 'services/payment/target/payment-service.jar');
   const classes = resolve(root, 'services/payment/target/test-classes');
   if (!existsSync(jar) || !existsSync(classes)) {
-    throw new Error('Build Java Payment first: ./mvnw package');
+    throw new Error('Build Java Payment first: cd services/payment && ./mvnw package');
   }
   const child = spawn(process.env.JAVA || 'java', [
     '-cp', [jar, classes].join(delimiter), 'vn.ptecommerce.payment.PaymentTestHost',

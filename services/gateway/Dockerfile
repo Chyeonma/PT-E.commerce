@@ -2,6 +2,7 @@
 FROM node:20-alpine
 WORKDIR /app
 ENV NODE_ENV=production
+COPY packages/service-kit ./packages/service-kit
 COPY services/gateway ./services/gateway
 WORKDIR /app/services/gateway
 EXPOSE 8080
