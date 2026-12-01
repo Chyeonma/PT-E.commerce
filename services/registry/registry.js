@@ -11,6 +11,7 @@
  */
 
 const http = require('http');
+const { sendJson, readJson } = require('../../packages/service-kit');
 
 const DEFAULT_TTL_SECONDS = 10;
 const MAX_TTL_SECONDS = 300;
@@ -103,25 +104,6 @@ function badRequest(message) {
   const err = new Error(message);
   err.status = 400;
   return err;
-}
-
-function sendJson(res, status, body) {
-  const data = JSON.stringify(body);
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(data) });
-  res.end(data);
-}
-
-function readJson(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8');
-      if (!raw) return resolve({});
-      try { resolve(JSON.parse(raw)); } catch { reject(badRequest('invalid JSON body')); }
-    });
-    req.on('error', reject);
-  });
 }
 
 function view(inst) {

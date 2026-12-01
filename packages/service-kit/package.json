@@ -1,0 +1,8 @@
+{
+  "name": "service-kit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Track E SOA - tiện ích HTTP dùng chung (Người 3)",
+  "main": "index.js",
+  "engines": { "node": ">=18" }
+}

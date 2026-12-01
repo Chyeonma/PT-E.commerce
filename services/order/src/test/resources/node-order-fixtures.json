@@ -1,0 +1,73 @@
+{
+  "fingerprints": [
+    {
+      "body": {
+        "customerId": "c1",
+        "items": [
+          {
+            "sku": "P1",
+            "quantity": 2
+          }
+        ],
+        "payment": {
+          "token": "tok_ok"
+        }
+      },
+      "hash": "1852a4b7a2ef31bd13f82c63cb62f714237b827943a94cdf513d5960bb5ee07b"
+    },
+    {
+      "body": {
+        "customerId": "khách 👩‍💻 ",
+        "items": [
+          {
+            "sku": "P/2",
+            "quantity": 9007199254740991
+          }
+        ],
+        "payment": {
+          "type": "card",
+          "token": "line\nquote\"\\\ud800"
+        }
+      },
+      "hash": "078a97c065122e457e6ece0db51825069662b614e4c6d96016241e833475b365"
+    }
+  ],
+  "legacy": {
+    "orderId": "ord_legacy_javascript",
+    "clientKey": "legacy-key",
+    "requestHash": "1852a4b7a2ef31bd13f82c63cb62f714237b827943a94cdf513d5960bb5ee07b",
+    "customerId": "c1",
+    "state": "PAYMENT_PENDING",
+    "failureReason": null,
+    "items": [
+      {
+        "sku": "P1",
+        "quantity": 2,
+        "unitPrice": 10
+      }
+    ],
+    "totalAmount": 20,
+    "currency": "VND",
+    "reservation": {
+      "reservationId": "res_legacy",
+      "expiresAt": "2099-01-01T00:00:00.000Z"
+    },
+    "payment": {
+      "method": {
+        "type": "card",
+        "token": "tok_ok"
+      },
+      "paymentId": null,
+      "status": null
+    },
+    "lastError": null,
+    "history": [
+      {
+        "at": "2026-12-01T17:14:57.405Z",
+        "state": "CREATED"
+      }
+    ],
+    "createdAt": "2026-12-01T17:14:57.405Z",
+    "updatedAt": "2026-12-01T17:14:57.405Z"
+  }
+}

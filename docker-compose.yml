@@ -1,12 +1,8 @@
-# Hạ tầng truy cập (Người 1): Service Registry + API Gateway
-# cùng 2 mock service để demo round-robin khi chưa có module của người 2/3.
+# Toàn hệ thống: Registry, Gateway, Inventory, Pricing, Order, Payment và PostgreSQL.
 #
 #   docker compose up --build -d
 #   docker compose up -d --scale inventory-service=3     # thêm bản sao Inventory
 #
-# Khi người 2/3 có service thật: thay "build" của inventory/pricing bằng service thật,
-# hoặc thêm order-service, payment-service với env REGISTRY_URL=http://registry:4000.
-
 services:
   registry:
     build:
@@ -32,16 +28,21 @@ services:
     depends_on:
       - registry
 
-  # Mock backend: không publish port ra host, không đặt container_name -> scale được.
+  # Backend Người 2: không publish port ra host, không đặt container_name -> scale được.
+  # Các bản sao stateless dùng chung volume `shared-data` kết hợp khóa nguyên tử FileStore.
   inventory-service:
     build:
       context: .
-      dockerfile: services/mock-service/Dockerfile
+      dockerfile: services/inventory/Dockerfile
     environment:
       SERVICE_NAME: inventory-service
       PORT: 3000
       REGISTRY_URL: http://registry:4000
       REGISTRY_TTL_SECONDS: 10
+      RESERVATION_TTL_SECONDS: 30
+      INVENTORY_DATA_FILE: /data/inventory.json
+    volumes:
+      - shared-data:/data
     deploy:
       replicas: 2
     depends_on:
@@ -50,13 +51,73 @@ services:
   pricing-service:
     build:
       context: .
-      dockerfile: services/mock-service/Dockerfile
+      dockerfile: services/pricing/Dockerfile
     environment:
       SERVICE_NAME: pricing-service
       PORT: 3000
       REGISTRY_URL: http://registry:4000
       REGISTRY_TTL_SECONDS: 10
+      PRICING_DATA_FILE: /data/pricing.json
+    volumes:
+      - shared-data:/data
     deploy:
       replicas: 2
     depends_on:
       - registry
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shop
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  payment-service:
+    build:
+      context: ./services/payment
+      dockerfile: Dockerfile
+    environment:
+      PORT: 3000
+      REGISTRY_URL: http://registry:4000
+      DATABASE_URL: postgres://shop:shop@postgres:5432/shop
+      PAYMENT_PROCESSING_MS: 300
+      ENABLE_FAULTS: "${ENABLE_FAULTS:-0}"
+    deploy:
+      replicas: 2
+    depends_on:
+      registry:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+
+  order-service:
+    build:
+      context: ./services/order
+      dockerfile: Dockerfile
+    environment:
+      PORT: 3000
+      REGISTRY_URL: http://registry:4000
+      GATEWAY_URL: http://gateway:8080
+      DATABASE_URL: postgres://shop:shop@postgres:5432/shop
+      RESERVATION_TTL_SECONDS: 30
+      RECONCILE_INTERVAL_MS: 5000
+    deploy:
+      replicas: 2
+    depends_on:
+      registry:
+        condition: service_started
+      gateway:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+
+volumes:
+  shared-data:
+  postgres-data:

@@ -4,10 +4,19 @@
   "private": true,
   "description": "Track E - SOA Order & Inventory Platform",
   "scripts": {
+    "pretest": "sh scripts/build-java.sh",
     "test": "node --test tests/*.test.js",
+    "test:payment": "./services/payment/mvnw -f services/payment/pom.xml test",
+    "test:order": "./services/order/mvnw -f services/order/pom.xml test",
     "start:registry": "node services/registry/index.js",
     "start:gateway": "node services/gateway/index.js",
-    "start:mock": "node services/mock-service/index.js"
+    "start:inventory": "node services/inventory/index.js",
+    "start:pricing": "node services/pricing/index.js",
+    "start:payment": "sh scripts/start-payment.sh",
+    "start:order": "sh scripts/start-order.sh",
+    "demo:registry": "sh scripts/demo-registry.sh",
+    "demo:inventory": "sh scripts/demo-inventory.sh",
+    "demo:order": "sh scripts/demo-order.sh"
   },
   "engines": { "node": ">=18" }
 }

@@ -11,10 +11,10 @@ Viết bằng Node.js (>= 18), **không dùng thư viện ngoài** (chỉ `http`
 | `services/registry/` | Service Registry, lưu trong bộ nhớ, cổng 4000 |
 | `services/gateway/` | API Gateway, cổng 8080; bảng route ở `routes.json` |
 | `packages/registry-client/` | Thư viện để backend tự đăng ký, gửi heartbeat và hủy đăng ký (người 2, 3 dùng lại) |
-| `services/mock-service/` | Backend giả lập để demo khi chưa có module của người 2, 3 |
+| `packages/service-kit/` | Tiện ích HTTP/JSON dùng chung |
 | `tests/` | Kiểm thử tự động (`npm test`) |
-| `scripts/demo.sh` | Kịch bản demo minh chứng |
-| `docker-compose.yml` | registry + gateway + 2 bản sao inventory + 2 bản sao pricing (mock) |
+| `scripts/demo-registry.sh` | Kịch bản demo thêm bản sao và round-robin |
+| `docker-compose.yml` | Toàn hệ thống, dùng Inventory/Pricing thật |
 
 ## Chạy nhanh
 
@@ -23,7 +23,7 @@ docker compose up --build -d                       # khởi động
 curl http://localhost:4000/services                # xem danh bạ
 curl -i http://localhost:8080/inventory/stock/P1   # gọi qua gateway, xem header X-Served-By
 docker compose up -d --scale inventory-service=3   # thêm bản sao Inventory
-./scripts/demo.sh                                  # chạy toàn bộ kịch bản minh chứng
+sh scripts/demo-registry.sh                        # minh chứng Registry/Gateway
 docker compose down
 ```
 
@@ -32,10 +32,10 @@ Chạy không cần Docker (3 terminal):
 ```bash
 npm run start:registry
 REGISTRY_URL=http://localhost:4000 npm run start:gateway
-SERVICE_NAME=inventory-service PORT=3001 ADVERTISE_HOST=127.0.0.1 npm run start:mock
+PORT=3001 ADVERTISE_HOST=127.0.0.1 npm run start:inventory
 ```
 
-Kiểm thử: `npm test` (8 test: đăng ký, TTL, round-robin, thêm bản sao, retry, Idempotency-Key, cách ly bản sao lỗi).
+Kiểm thử riêng: `node --test tests/registry-gateway.test.js` (8 test: đăng ký, TTL, round-robin, thêm bản sao, retry, Idempotency-Key, cách ly bản sao lỗi). `npm test` chạy cả hệ thống và cần JDK 21+.
 
 ## Service Registry — API
 
@@ -109,4 +109,4 @@ server.listen(PORT, () => {
 
 > Khởi động thêm một bản sao Inventory, bản sao xuất hiện trong Registry và bắt đầu nhận yêu cầu qua Gateway.
 
-`./scripts/demo.sh` thực hiện đúng kịch bản này: 2 bản sao luân phiên → `--scale inventory-service=3` → registry có 3 bản ghi → 6 request luân phiên đều qua 3 bản sao → giảm về 2 thì bản sao bị tắt tự hủy đăng ký. Thêm tình huống crash: `docker kill -s KILL <container>` → gateway thử bản sao kế tiếp (client vẫn nhận 200) → sau 10 giây registry ghi log `expired`.
+`sh scripts/demo-registry.sh` thực hiện kịch bản này với Inventory thật: 2 bản sao luân phiên → `--scale inventory-service=3` → registry có 3 bản ghi → 6 request luân phiên đều qua 3 bản sao → giảm về 2 thì bản sao bị tắt tự hủy đăng ký. Script cần Docker Compose, curl và jq. Thêm tình huống crash: `docker kill -s KILL <container>` → gateway thử bản sao kế tiếp (client vẫn nhận 200) → sau 10 giây registry ghi log `expired`.
