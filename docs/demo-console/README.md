@@ -14,6 +14,7 @@ vẫn sử dụng dữ liệu minh họa.
 | [Tương tác với dịch vụ](TuongTacDichVu.md) | Nhấn chuột trái, menu chuột phải, bảng thông tin và điều khiển bản sao. |
 | [Nội dung từng thành phần](NoiDungDichVu.md) | Client, Order, Inventory, Pricing, Payment, Gateway và Registry; API hiện có và phần cần bổ sung. |
 | [Thông báo và theo dõi](ThongBaoVaTheoDoi.md) | Thông tin mỗi bước xử lý, trạng thái trực quan và màn hình theo dõi một đơn hàng. |
+| [Bộ điều khiển cục bộ](BoDieuKhienCucBo.md) | Kiến trúc, ánh xạ `instanceId`, API `/control/*`, vòng đời lệnh và thu thập log. |
 
 ## Yêu cầu đã nêu
 
