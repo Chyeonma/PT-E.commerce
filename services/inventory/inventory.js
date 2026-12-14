@@ -1,5 +1,7 @@
 'use strict';
 
+const { publish } = require('../../packages/service-kit/demo-events');
+
 /**
  * Inventory Service (Người 2) — Dịch vụ tồn kho stateless được nhân bản,
  * kèm bộ nhớ đệm giữ hàng tạm thời theo cơ chế soft-state (TTL, Mục 3.4.1).
@@ -138,8 +140,19 @@ class InventoryStore {
     };
   }
 
+  // Every transaction, including a read, can expire reservations. Notify only
+  // after FileStore commits and releases its lock, never on a rolled-back write.
+  async _transact(action) {
+    const { result, expired } = await this.fileStore.transact(state => {
+      const expired = this._sweepUnlocked(state);
+      return { result: action(state, expired), expired };
+    });
+    if (expired.length) publish('inventory.expired', { count: expired.length });
+    return result;
+  }
+
   async sweep() {
-    return this.fileStore.transact((state) => this._sweepUnlocked(state));
+    return this._transact((state, expired) => expired);
   }
 
   _reservationStockView(state, record) {
@@ -149,8 +162,7 @@ class InventoryStore {
   }
 
   async listStock() {
-    return this.fileStore.transact((state) => {
-      this._sweepUnlocked(state);
+    return this._transact((state) => {
       return Object.keys(state.products)
         .sort()
         .map((id) => this._computeStockView(state, id));
@@ -158,8 +170,7 @@ class InventoryStore {
   }
 
   async getStock(productId) {
-    return this.fileStore.transact((state) => {
-      this._sweepUnlocked(state);
+    return this._transact((state) => {
       const view = this._computeStockView(state, productId);
       if (!view) {
         throw httpError(404, 'product_not_found', `Product ${productId} not found`, { productId });
@@ -176,8 +187,7 @@ class InventoryStore {
     if (!Number.isFinite(total) || total < 0 || !Number.isInteger(total)) {
       throw httpError(400, 'invalid_total_stock', 'totalStock must be a non-negative integer');
     }
-    return this.fileStore.transact((state) => {
-      this._sweepUnlocked(state);
+    return this._transact((state) => {
       const existing = state.products[productId] || { soldStock: 0 };
       state.products[productId] = {
         productId,
@@ -200,8 +210,7 @@ class InventoryStore {
     const rawTtl = ttlSeconds !== undefined ? Number(ttlSeconds) : this.defaultTtlSeconds;
     const ttl = Math.min(Math.max(Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : this.defaultTtlSeconds, 1), MAX_RESERVATION_TTL_SECONDS);
 
-    return this.fileStore.transact((state) => {
-      this._sweepUnlocked(state);
+    return this._transact((state) => {
 
       // Kiểm tra Idempotency-Key trước để chống giữ hàng lặp khi retry
       if (idempotencyKey) {
@@ -240,7 +249,7 @@ class InventoryStore {
       const id = reservationId || `rsv-${now.toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
       const record = {
         reservationId: id,
-        orderId: orderId || idempotencyKey || `ord-${id}`,
+        orderId: orderId || `ord-${id}`,
         productId,
         quantity: qty,
         status: 'RESERVED',
@@ -284,8 +293,7 @@ class InventoryStore {
     }
     const requestHash = crypto.createHash('sha256')
       .update(JSON.stringify({ orderId, items: clean, ttlSeconds: ttl })).digest('hex');
-    return this.fileStore.transact((state) => {
-      this._sweepUnlocked(state);
+    return this._transact((state) => {
       const existing = Object.values(state.reservations).find((r) => r.idempotencyKey === idempotencyKey);
       if (existing) {
         if (existing.requestHash !== requestHash) {
@@ -316,8 +324,7 @@ class InventoryStore {
 
   async confirm(reservationId) {
     if (!reservationId) throw httpError(400, 'invalid_reservation_id', 'reservationId is required');
-    return this.fileStore.transact((state) => {
-      this._sweepUnlocked(state);
+    return this._transact((state) => {
       const record = state.reservations[reservationId];
       if (!record) {
         throw httpError(404, 'reservation_not_found', `Reservation ${reservationId} not found`, { reservationId });
@@ -371,8 +378,7 @@ class InventoryStore {
 
   async release(reservationId) {
     if (!reservationId) throw httpError(400, 'invalid_reservation_id', 'reservationId is required');
-    return this.fileStore.transact((state) => {
-      this._sweepUnlocked(state);
+    return this._transact((state) => {
       const record = state.reservations[reservationId];
       if (!record) {
         throw httpError(404, 'reservation_not_found', `Reservation ${reservationId} not found`, { reservationId });
@@ -408,8 +414,7 @@ class InventoryStore {
   }
 
   async getReservation(reservationId) {
-    return this.fileStore.transact((state) => {
-      this._sweepUnlocked(state);
+    return this._transact((state) => {
       const record = state.reservations[reservationId];
       if (!record) {
         throw httpError(404, 'reservation_not_found', `Reservation ${reservationId} not found`, { reservationId });
@@ -419,8 +424,7 @@ class InventoryStore {
   }
 
   async listReservations({ orderId, productId, status } = {}) {
-    return this.fileStore.transact((state) => {
-      this._sweepUnlocked(state);
+    return this._transact((state) => {
       return Object.values(state.reservations)
         .filter((r) => {
           if (orderId && r.orderId !== orderId) return false;
@@ -432,6 +436,13 @@ class InventoryStore {
         .map(formatReservation);
     });
   }
+}
+
+function reportReservation(type, instanceId, result) {
+  if (result.replayed) return;
+  const { orderId, idempotencyKey, reservationId } = result.reservation;
+  // Older reservations could use the idempotency key as a fallback order ID.
+  publish(type, { instanceId, reservationId, orderId: orderId === idempotencyKey ? undefined : orderId });
 }
 
 function createInventoryHandler({
@@ -467,6 +478,7 @@ function createInventoryHandler({
       if (req.method === 'PUT' && normalized.length === 2 && normalized[0] === 'stock') {
         const body = await readJson(req);
         const stock = await store.setStock(normalized[1], body);
+        publish('inventory.updated', { instanceId, sku: stock.productId });
         logger.log(`[${instanceId}] updated stock ${stock.productId} -> total=${stock.totalStock}`);
         return sendJson(res, 200, { service: 'inventory-service', instanceId, ...stock });
       }
@@ -481,6 +493,7 @@ function createInventoryHandler({
         const idempotencyKey = req.headers['idempotency-key'] || body.idempotencyKey || null;
         if (normalized[0] === 'reservations' && ('items' in body || !('productId' in body || 'sku' in body))) {
           const result = await store.reserveItems({ ...body, idempotencyKey });
+          reportReservation('inventory.reserved', instanceId, result);
           return sendJson(res, result.replayed ? 200 : 201, {
             service: 'inventory-service', instanceId, ...result.reservation,
           }, result.replayed ? { 'idempotent-replayed': 'true' } : {});
@@ -493,6 +506,7 @@ function createInventoryHandler({
           reservationId: body.reservationId,
           idempotencyKey,
         });
+        reportReservation('inventory.reserved', instanceId, result);
         logger.log(
           `[${instanceId}] ${result.replayed ? 'replayed' : 'reserved'} ${result.reservation.reservationId} (${result.reservation.productId} x${result.reservation.quantity}, ttl=${result.reservation.ttlSeconds}s)`
         );
@@ -530,6 +544,7 @@ function createInventoryHandler({
         const body = normalized.length === 1 ? await readJson(req) : {};
         const reservationId = normalized.length === 3 ? normalized[1] : body.reservationId;
         const result = await store.confirm(reservationId);
+        reportReservation('inventory.confirmed', instanceId, result);
         logger.log(`[${instanceId}] confirmed ${reservationId}`);
         return sendJson(res, 200, {
           service: 'inventory-service',
@@ -550,6 +565,7 @@ function createInventoryHandler({
         const body = req.method === 'POST' && normalized.length === 1 ? await readJson(req) : {};
         const reservationId = normalized.length >= 2 ? normalized[1] : body.reservationId;
         const result = await store.release(reservationId);
+        reportReservation('inventory.released', instanceId, result);
         logger.log(`[${instanceId}] released ${reservationId}`);
         return sendJson(res, 200, {
           service: 'inventory-service',

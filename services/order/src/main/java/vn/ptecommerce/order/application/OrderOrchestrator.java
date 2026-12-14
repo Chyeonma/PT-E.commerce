@@ -1,6 +1,8 @@
 package vn.ptecommerce.order.application;
 
+import java.util.function.BiConsumer;
 import java.time.Clock;
+import vn.ptecommerce.order.domain.OrderState;
 
 import vn.ptecommerce.order.domain.Order;
 import vn.ptecommerce.order.domain.OrderException;
@@ -16,12 +18,20 @@ public final class OrderOrchestrator {
     private final OrderSettings settings;
     private final Clock clock;
     private final String instanceId;
+    private final BiConsumer<String, OrderState> onChange;
 
     public OrderOrchestrator(OrderStore store, OrderClients clients, OrderSettings settings,
                              String instanceId, Clock clock) {
+        this(store, clients, settings, instanceId, clock, (id, state) -> {});
+    }
+
+    public OrderOrchestrator(OrderStore store, OrderClients clients, OrderSettings settings,
+                             String instanceId, Clock clock,
+                             BiConsumer<String, OrderState> onChange) {
         this.store = store;
         this.settings = settings;
         this.instanceId = instanceId;
+        this.onChange = onChange;
         this.clock = clock;
         workflow = new OrderWorkflow(clients, settings, clock);
     }
@@ -36,6 +46,7 @@ public final class OrderOrchestrator {
             return new CreateResult(created.order(), true);
         }
 
+        onChange.accept(created.order().orderId, created.order().state);
         Order processed = drive(created.order(), created.leaseToken());
         return new CreateResult(processed, false);
     }
@@ -56,12 +67,16 @@ public final class OrderOrchestrator {
             lease.start();
             while (!current.state.isTerminal()) {
                 lease.ensureActive();
+                OrderState previous = current.state;
                 OrderWorkflow.Progress progress = workflow.nextStep(current, lease);
                 lease.ensureActive();
 
                 boolean saved = store.save(current, leaseToken, settings.leaseMs());
                 if (!saved) {
                     throw new OrderLease.LostException(current.orderId);
+                }
+                if (current.state != previous) {
+                    onChange.accept(current.orderId, current.state);
                 }
                 if (progress == OrderWorkflow.Progress.WAIT) {
                     break;

@@ -4,11 +4,23 @@
 #   docker compose up -d --scale inventory-service=3     # thêm bản sao Inventory
 #
 services:
+  demo-console:
+    build:
+      context: .
+      dockerfile: services/demo-console/Dockerfile
+    environment:
+      CONSOLE_HOST: 0.0.0.0
+      GATEWAY_URL: http://gateway:8080
+      REGISTRY_URL: http://registry:4000
+    ports:
+      - "127.0.0.1:4100:4100"
+
   registry:
     build:
       context: .
       dockerfile: services/registry/Dockerfile
     environment:
+      DEMO_EVENTS_URL: http://demo-console:4100/internal/events
       PORT: 4000
     ports:
       - "4000:4000"
@@ -18,6 +30,7 @@ services:
       context: .
       dockerfile: services/gateway/Dockerfile
     environment:
+      DEMO_EVENTS_URL: http://demo-console:4100/internal/events
       PORT: 8080
       REGISTRY_URL: http://registry:4000
       REGISTRY_CACHE_TTL_MS: 2000
@@ -35,6 +48,7 @@ services:
       context: .
       dockerfile: services/inventory/Dockerfile
     environment:
+      DEMO_EVENTS_URL: http://demo-console:4100/internal/events
       SERVICE_NAME: inventory-service
       PORT: 3000
       REGISTRY_URL: http://registry:4000
@@ -53,6 +67,7 @@ services:
       context: .
       dockerfile: services/pricing/Dockerfile
     environment:
+      DEMO_EVENTS_URL: http://demo-console:4100/internal/events
       SERVICE_NAME: pricing-service
       PORT: 3000
       REGISTRY_URL: http://registry:4000
@@ -84,6 +99,7 @@ services:
       context: ./services/payment
       dockerfile: Dockerfile
     environment:
+      DEMO_EVENTS_URL: http://demo-console:4100/internal/events
       PORT: 3000
       REGISTRY_URL: http://registry:4000
       DATABASE_URL: postgres://shop:shop@postgres:5432/shop
@@ -102,6 +118,7 @@ services:
       context: ./services/order
       dockerfile: Dockerfile
     environment:
+      DEMO_EVENTS_URL: http://demo-console:4100/internal/events
       PORT: 3000
       REGISTRY_URL: http://registry:4000
       GATEWAY_URL: http://gateway:8080

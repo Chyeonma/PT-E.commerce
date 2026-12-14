@@ -21,6 +21,7 @@ class GatewayOrderClientsTest {
     private GatewayOrderClients clients;
     private final AtomicInteger status = new AtomicInteger(200);
     private final AtomicReference<String> reply = new AtomicReference<>("{}");
+    private final AtomicReference<String> orderHeader = new AtomicReference<>();
     private final AtomicReference<String> key = new AtomicReference<>();
     private final AtomicReference<String> requestBody = new AtomicReference<>();
     private final AtomicReference<String> requestPath = new AtomicReference<>();
@@ -29,6 +30,7 @@ class GatewayOrderClientsTest {
         gateway = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         gateway.createContext("/", exchange -> {
             try (exchange) {
+                orderHeader.set(exchange.getRequestHeaders().getFirst("X-Order-Id"));
                 key.set(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
                 requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                 requestPath.set(exchange.getRequestURI().getRawPath());
@@ -57,34 +59,36 @@ class GatewayOrderClientsTest {
         assertEquals(30, Json.MAPPER.readTree(requestBody.get()).path("ttlSeconds").asInt());
 
         clients.charge(order);
+        assertEquals(order.orderId, orderHeader.get());
         assertEquals(order.orderId + ":pay", key.get());
         assertEquals(order.reservation.expiresAt(), Json.MAPPER.readTree(requestBody.get()).path("chargeBefore").asText());
         clients.confirm(order);
         assertEquals("/inventory/reservations/res%2Fone/confirm", requestPath.get());
         assertEquals(order.orderId + ":confirm", key.get());
-        clients.getPrice("P /1");
+        clients.getPrice(order.orderId, "P /1");
+        assertEquals(order.orderId, orderHeader.get());
         assertEquals("/pricing/prices/P%20%2F1", requestPath.get());
     }
 
     @Test void distinguishesRetryableErrorsFromDefinitiveRejections() throws Exception {
         for (int code : new int[]{408, 429, 502, 503}) {
             status.set(code);
-            assertTrue(clients.getPrice("P1").retryable());
+            assertTrue(clients.getPrice("ord_test", "P1").retryable());
         }
         status.set(409);
         reply.set("{\"error\":\"idempotency_in_progress\"}");
-        assertTrue(clients.getPrice("P1").retryable());
+        assertTrue(clients.getPrice("ord_test", "P1").retryable());
         reply.set("{\"error\":\"payment_window_expired\"}");
-        assertFalse(clients.getPrice("P1").retryable());
+        assertFalse(clients.getPrice("ord_test", "P1").retryable());
         status.set(422);
-        assertFalse(clients.getPrice("P1").retryable());
+        assertFalse(clients.getPrice("ord_test", "P1").retryable());
     }
 
     @Test void malformedSuccessfulPricesAreNotCoercedOrRounded() throws Exception {
         for (String invalid : new String[]{"not-json", "{\"unitPrice\":1.5,\"currency\":\"VND\"}",
                 "{\"unitPrice\":\"10\",\"currency\":\"VND\"}"}) {
             reply.set(invalid);
-            var result = clients.getPrice("P1");
+            var result = clients.getPrice("ord_test", "P1");
             assertEquals(200, result.statusCode());
             assertNull(result.body());
         }
@@ -108,7 +112,7 @@ class GatewayOrderClientsTest {
     @Test void exactIntegersInDecimalOrExponentNotationAreAccepted() throws Exception {
         for (String number : new String[]{"10.0", "1e1"}) {
             reply.set("{\"unitPrice\":" + number + ",\"currency\":\"VND\"}");
-            assertEquals(10L, clients.getPrice("P1").body().unitPrice());
+            assertEquals(10L, clients.getPrice("ord_test", "P1").body().unitPrice());
         }
     }
 }

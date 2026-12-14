@@ -1,5 +1,7 @@
 'use strict';
 
+const { publish } = require('../../packages/service-kit/demo-events');
+
 /**
  * Pricing Service (Người 2) — Dịch vụ định giá sản phẩm stateless, được nhân bản.
  *
@@ -157,6 +159,7 @@ function createPricingHandler({
       if (req.method === 'PUT' && normalized.length === 2 && normalized[0] === 'prices') {
         const body = await readJson(req);
         const updated = await store.upsertPrice(normalized[1], body);
+        publish('pricing.updated', { instanceId, sku: updated.productId });
         logger.log(`[${instanceId}] updated price ${updated.productId} -> ${updated.unitPrice} ${updated.currency}`);
         return sendJson(res, 200, { service: 'pricing-service', instanceId, ...updated });
       }

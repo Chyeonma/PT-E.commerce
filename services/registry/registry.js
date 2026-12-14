@@ -1,5 +1,7 @@
 'use strict';
 
+const { publish } = require('../../packages/service-kit/demo-events');
+
 /**
  * Service Registry (UDDI-Lite) — danh bạ dịch vụ lưu trong bộ nhớ.
  *
@@ -49,6 +51,7 @@ class Registry {
       expiresAt: now + ttl * 1000,
     };
     instances.set(instanceId, instance);
+    publish('registry.registered', { service: serviceName, instanceId });
     this.logger.log(`[registry] ${existing ? 're-registered' : 'registered'} ${serviceName}/${instanceId} -> ${instance.endpoint} (ttl ${ttl}s)`);
     return instance;
   }
@@ -66,6 +69,7 @@ class Registry {
     const instances = this.services.get(serviceName);
     if (!instances || !instances.delete(instanceId)) return false;
     if (instances.size === 0) this.services.delete(serviceName);
+    publish('registry.deregistered', { service: serviceName, instanceId });
     this.logger.log(`[registry] deregistered ${serviceName}/${instanceId}`);
     return true;
   }
@@ -92,6 +96,7 @@ class Registry {
       for (const [id, inst] of instances) {
         if (inst.expiresAt <= now) {
           instances.delete(id);
+          publish('registry.expired', { service: name, instanceId: id });
           this.logger.log(`[registry] expired ${name}/${id} (no heartbeat for ${inst.ttlSeconds}s)`);
         }
       }

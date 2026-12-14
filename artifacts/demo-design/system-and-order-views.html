@@ -1,0 +1,194 @@
+<div id="soa-system-order-design">
+  <style>
+    #soa-system-order-design {color-scheme:light dark;--paper:light-dark(#ffffff,#18202c);--ground:light-dark(#f4f7fb,#101722);--ink:light-dark(#1b2d43,#e5edf8);--sub:light-dark(#56677e,#afbed2);--line:light-dark(#d5dfeb,#3c495e);--blue:light-dark(#1762bc,#7bbaff);--soft:light-dark(#edf4ff,#233b57);--green:light-dark(#21764a,#79d5a5);--amber:light-dark(#91620f,#f1c36c);--red:light-dark(#ae3548,#ff9caf);font:14px/1.45 system-ui,sans-serif;color:var(--ink)}
+    #soa-system-order-design * {box-sizing:border-box}
+    #soa-system-order-design button,#soa-system-order-design select {font:inherit;color:inherit}
+    #soa-system-order-design button {cursor:pointer}
+    #soa-system-order-design button:disabled {cursor:default;opacity:.45}
+    #soa-system-order-design [hidden] {display:none!important}
+    #soa-system-order-design .shell {background:var(--paper);border:1px solid var(--line);border-radius:11px;overflow:hidden}
+    #soa-system-order-design .header {padding:14px 18px;padding-right:105px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;border-bottom:1px solid var(--line)}
+    #soa-system-order-design .brand {font-weight:500;font-size:16px}
+    #soa-system-order-design .secondary {font-size:12px;color:var(--sub)}
+    #soa-system-order-design .tabs {display:flex;flex-wrap:wrap;gap:4px;padding:9px 14px;border-bottom:1px solid var(--line)}
+    #soa-system-order-design .tab {background:transparent;border:0;border-radius:5px;padding:8px 13px}
+    #soa-system-order-design .tab[aria-selected="true"] {background:var(--soft);color:var(--blue)}
+    #soa-system-order-design .toolbar {padding:11px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+    #soa-system-order-design .control {background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:6px 10px;min-height:34px}
+    #soa-system-order-design .primary {background:var(--blue);border-color:var(--blue);color:light-dark(#ffffff,#11263d)}
+    #soa-system-order-design .overview {position:relative;padding:0 18px 8px 70px}
+    #soa-system-order-design .column-titles {display:grid;grid-template-columns:minmax(220px,.8fr) minmax(0,1.7fr);gap:32px;padding:6px 0 10px;font-size:12px;color:var(--sub)}
+    #soa-system-order-design .service-row {display:grid;grid-template-columns:minmax(220px,.8fr) minmax(0,1.7fr);gap:10px 32px;margin-bottom:12px;position:relative}
+    #soa-system-order-design .service-button {position:relative;z-index:1;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:12px;text-align:left;min-height:98px;display:grid;align-content:center;gap:7px;box-shadow:3px 3px 0 var(--ground)}
+    #soa-system-order-design .service-button[aria-expanded="true"] {border-color:var(--blue)}
+    #soa-system-order-design .service-button.busy {background:var(--soft)}
+    #soa-system-order-design .service-top {display:flex;align-items:center;gap:9px}
+    #soa-system-order-design .service-top svg,#soa-system-order-design .service-top i {width:21px;height:21px;flex:none}
+    #soa-system-order-design .service-title {font-weight:500}
+    #soa-system-order-design .service-role {font-size:11px;color:var(--sub)}
+    #soa-system-order-design .service-bottom {display:flex;flex-wrap:wrap;gap:5px 12px;font-size:11px;color:var(--sub)}
+    #soa-system-order-design .health {display:inline-flex;gap:5px;align-items:center}
+    #soa-system-order-design .led {display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);flex:none}
+    #soa-system-order-design .led.warning {background:var(--amber)}
+    #soa-system-order-design .led.down {background:var(--red)}
+    #soa-system-order-design .activity {color:var(--blue)}
+    #soa-system-order-design .feed {position:relative;z-index:1;background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:7px 12px;min-width:0;min-height:98px}
+    #soa-system-order-design .feed::before {content:"";position:absolute;width:23px;left:-27px;top:49px;border-top:1px solid var(--line)}
+    #soa-system-order-design .event {display:flex;gap:10px;padding:3px 0;font-size:12px;align-items:baseline}
+    #soa-system-order-design .event time {font-size:11px;color:var(--sub);white-space:nowrap;min-width:77px;font-variant-numeric:tabular-nums}
+    #soa-system-order-design .event button {text-align:left;padding:0;border:0;background:none;font-size:12px;overflow-wrap:anywhere}
+    #soa-system-order-design .event button:hover {text-decoration:underline}
+    #soa-system-order-design .event.current button {color:var(--blue)}
+    #soa-system-order-design .connections {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+    #soa-system-order-design .connections .edge {fill:none;stroke:var(--line);stroke-width:1.3}
+    #soa-system-order-design .connections .edge.active {stroke:var(--blue);stroke-width:2}
+    #soa-system-order-design .connections .edge.support {stroke-dasharray:4 5;opacity:.6}
+    #soa-system-order-design .service-detail {grid-column:1/-1;padding:12px;background:var(--ground);border-radius:7px;min-width:0}
+    #soa-system-order-design .detail-top {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+    #soa-system-order-design .detail-controls {display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+    #soa-system-order-design .detail-controls .control {min-height:30px;padding:4px 7px;font-size:12px}
+    #soa-system-order-design table {width:100%;border-collapse:collapse;font-size:12px;text-align:left}
+    #soa-system-order-design th,#soa-system-order-design td {border-bottom:1px solid var(--line);padding:8px 6px;vertical-align:top;overflow-wrap:anywhere}
+    #soa-system-order-design th {color:var(--sub);font-weight:400}
+    #soa-system-order-design .order-link {border:0;background:none;color:var(--blue);padding:0;text-align:left}
+    #soa-system-order-design .support-note {padding:6px 18px 13px 70px;font-size:11px;color:var(--sub)}
+    #soa-system-order-design .footer {border-top:1px solid var(--line);padding:9px 18px;display:flex;flex-wrap:wrap;gap:8px 15px;font-size:11px;color:var(--sub)}
+    #soa-system-order-design .footer span {display:inline-flex;gap:5px;align-items:center}
+    #soa-system-order-design .order-view {padding:4px 18px 20px}
+    #soa-system-order-design .order-layout {display:grid;grid-template-columns:210px minmax(0,1fr);gap:22px}
+    #soa-system-order-design .order-list {display:grid;align-content:start;gap:7px}
+    #soa-system-order-design .order-choice {border:1px solid var(--line);border-radius:6px;background:var(--paper);padding:10px;text-align:left;display:grid;gap:3px}
+    #soa-system-order-design .order-choice[aria-pressed="true"] {border-color:var(--blue);background:var(--soft)}
+    #soa-system-order-design .order-choice small {font-size:11px;color:var(--sub)}
+    #soa-system-order-design .order-heading {font-size:16px;font-weight:500;margin-bottom:4px}
+    #soa-system-order-design .order-now {margin:14px 0;padding:11px 13px;background:var(--soft);border-left:3px solid var(--blue);border-radius:0 5px 5px 0}
+    #soa-system-order-design .journey {list-style:none;padding:0;margin:18px 0}
+    #soa-system-order-design .journey li {position:relative;margin-left:7px;border-left:1px solid var(--line);padding:0 0 18px 22px}
+    #soa-system-order-design .journey li::before {content:"";position:absolute;left:-5px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--line)}
+    #soa-system-order-design .journey li.done::before {background:var(--green)}
+    #soa-system-order-design .journey li.current::before {background:var(--blue)}
+    #soa-system-order-design .journey li small {display:block;font-size:12px;color:var(--sub);margin-top:3px}
+    #soa-system-order-design .journey li:last-child {border-left:0;padding-bottom:0}
+    #soa-system-order-design .table-wrap {max-width:100%;overflow-x:auto}
+    @media(max-width:650px) {#soa-system-order-design .overview {padding-left:42px;padding-right:12px}#soa-system-order-design .column-titles,#soa-system-order-design .service-row {grid-template-columns:minmax(0,1fr)}#soa-system-order-design .feed::before {display:none}#soa-system-order-design .service-detail {grid-column:1}#soa-system-order-design .event {flex-wrap:wrap;gap:1px 7px}#soa-system-order-design .order-layout {grid-template-columns:minmax(0,1fr)}#soa-system-order-design .support-note {padding-left:42px}#soa-system-order-design .service-button {min-height:82px}#soa-system-order-design .feed {min-height:82px}}
+    @media(pointer:coarse) {#soa-system-order-design .control,#soa-system-order-design .event button,#soa-system-order-design .order-link {min-height:44px}}
+  </style>
+  <div class="shell" aria-label="Tổng quan hệ thống và theo dõi đơn hàng">
+    <div class="header"><span class="brand">SOA Demo</span><span class="secondary">Bản thiết kế tương tác · dữ liệu mô phỏng</span></div>
+    <div class="tabs" role="tablist" aria-label="Màn hình demo">
+      <button type="button" class="tab" id="soa-system-tab" role="tab" aria-controls="soa-system-view" aria-selected="true" data-view="system">Tổng quan hệ thống</button>
+      <button type="button" class="tab" id="soa-order-tab" role="tab" aria-controls="soa-order-view" aria-selected="false" data-view="orders">Theo dõi đơn hàng</button>
+    </div>
+    <div class="toolbar"><button type="button" class="control primary" data-run>Gửi đơn mẫu mới</button><button type="button" class="control" data-next>Tiến một nhịp</button><span class="secondary" data-summary>Đang quan sát toàn hệ thống</span></div>
+    <section id="soa-system-view" role="tabpanel" aria-labelledby="soa-system-tab">
+      <div class="overview">
+        <svg class="connections" aria-hidden="true"><defs><marker id="soa-view-arrow" orient="auto" markerWidth="9" markerHeight="9" refX="8" refY="4.5"><path d="M1 1 L8 4.5 L1 8" fill="none" stroke="context-stroke" stroke-width="1.2"></path></marker></defs><g data-edges></g></svg>
+        <div class="column-titles"><span>Dịch vụ · thứ tự tham gia xử lý</span><span>Thông báo riêng của từng dịch vụ · tất cả đơn</span></div>
+        <div data-service-rows></div>
+      </div>
+      <div class="support-note">Registry phục vụ khám phá dịch vụ. PostgreSQL lưu Order / Payment; FileStore lưu Inventory / Pricing.</div>
+    </section>
+    <section id="soa-order-view" class="order-view" role="tabpanel" aria-labelledby="soa-order-tab" hidden>
+      <div class="order-layout"><div class="order-list" aria-label="Chọn một đơn hàng" data-order-list></div><div data-order-detail aria-live="polite"></div></div>
+    </section>
+    <div class="footer"><span><i class="led"></i>Sẵn sàng</span><span><i class="led" style="background:var(--blue)"></i>Có request đang xử lý</span><span><i class="led down"></i>Bản sao không phản hồi</span><span>Đường nối là lời gọi HTTP: Order gọi các dịch vụ qua Gateway</span></div>
+  </div>
+  <script>
+    (()=>{
+      const root=document.getElementById('soa-system-order-design');
+      const serviceInfo={gateway:['Gateway','router','Nhận / định tuyến request',1],order:['Order','clipboard-list','Điều phối · Java',2],pricing:['Pricing','tags','Lấy giá · Node.js',2],inventory:['Inventory','boxes','Giữ / xác nhận hàng · Node.js',2],payment:['Payment','credit-card','Thanh toán / hoàn tiền · Java',2],registry:['Registry','book-open','Danh bạ và heartbeat',1]};
+      const states=['CREATED','CREATED','PRICED','PRICED','RESERVED','PAYMENT_PENDING','PAID','PAID','COMPLETED'];
+      const captions=['đã tiếp nhận','đang lấy giá','đã chốt giá','đang giữ chỗ hàng','đã giữ hàng','đang thanh toán','đã thanh toán','đang xác nhận hàng','đã hoàn tất'];
+      const times=[0,40,160,230,320,400,1200,1280,1420];
+      const operations=[['order',0,8,'Điều phối đơn',201],['gateway',0,8,'Tiếp nhận và trả kết quả',201],['pricing',1,2,'Lấy giá',200],['inventory',3,4,'Giữ chỗ hàng',201],['payment',5,6,'Thanh toán',201],['inventory',7,8,'Xác nhận hàng',200]];
+      let orders=[{id:123,phase:3,base:37445000},{id:124,phase:5,base:37444300},{id:125,phase:8,base:37380000}];
+      const saved=window.openai?.widgetState?.privateContent||{};
+      let view=saved.view==='orders'?'orders':'system',selectedOrder=orders.some(o=>o.id===saved.order)?saved.order:123,opened=null,instance=1,timer=null,nextId=126;
+      const offline={},killedAt={};
+      const design={registryLinks:saved.registryLinks===true};
+      const text=(tag,value,className)=>{const node=document.createElement(tag);node.textContent=value;if(className)node.className=className;return node;};
+      function save(){window.openai?.setWidgetState?.({modelContent:{layout:'service-with-own-feed',screen:view,selectedOrder,selectedService:opened,designOnly:true},privateContent:{view,order:selectedOrder,registryLinks:design.registryLinks}})?.catch?.(()=>{});}
+      function replica(order,service,start){
+        order.assignments=order.assignments||{};const key=service+':'+start;
+        if(order.assignments[key])return order.assignments[key];
+        const preferred=serviceInfo[service][3]===1?1:start===7?2:order.id%2?1:2;
+        order.assignments[key]=offline[service+':'+preferred]?(Array.from({length:serviceInfo[service][3]},(_,i)=>i+1).find(i=>!offline[service+':'+i])||preferred):preferred;
+        return order.assignments[key];
+      }
+      function current(order,op){return order.phase>=op[1]&&order.phase<op[2]&&!order.interrupted;}
+      function timestamp(ms){return new Date(ms).toISOString().substring(11,23);}
+      function eventItems(service){
+        if(service==='registry')return [{time:37445230,message:'Order-1: heartbeat được tiếp nhận'},{time:37445190,message:'Payment-2: heartbeat được tiếp nhận'},{time:37445120,message:'Inventory-1: đã đăng ký'}];
+        const events=[];
+        for(const order of orders)for(const op of operations.filter(op=>op[0]===service&&order.phase>=op[1])){
+          const done=order.phase>=op[2],label=service==='order'?captions[order.phase]:done?op[3]+' thành công':op[3].toLowerCase();
+          const message=order.interrupted&&!done?'gián đoạn, chưa rõ kết quả':service==='order'||done?label:'đang '+label;
+          events.push({time:order.base+times[service==='order'?order.phase:done?op[2]:op[1]],message:`Đơn #${order.id}: ${message}`,orderId:order.id,active:current(order,op)});
+        }
+        return events.sort((a,b)=>b.time-a.time).slice(0,3);
+      }
+      function openOrder(id){selectedOrder=id;view='orders';render();save();}
+      function populateRows(){
+        const container=root.querySelector('[data-service-rows]');container.replaceChildren();
+        for(const [service,info] of Object.entries(serviceInfo)){
+          const row=document.createElement('div');row.className='service-row';row.dataset.service=service;
+          const node=document.createElement('button');node.type='button';node.className='service-button';node.dataset.node=service;node.setAttribute('aria-expanded',String(opened===service));node.setAttribute('aria-controls','soa-detail-'+service);
+          const active=orders.reduce((sum,order)=>sum+operations.filter(op=>op[0]===service&&current(order,op)).length,0);
+          node.classList.toggle('busy',active>0);
+          const heading=document.createElement('div');heading.className='service-top';const icon=document.createElement('i');icon.setAttribute('data-lucide',info[1]);icon.setAttribute('aria-hidden','true');heading.append(icon,text('span',info[0],'service-title'));
+          const ready=Array.from({length:info[3]},(_,i)=>!offline[service+':'+(i+1)]).filter(Boolean).length;
+          const bottom=document.createElement('div');bottom.className='service-bottom';const health=text('span','', 'health');const led=document.createElement('i');led.className='led '+(ready===0?'down':ready<info[3]?'warning':'');health.append(led,document.createTextNode(`${ready}/${info[3]} khỏe`));bottom.append(health,text('span',active?`${active} đang xử lý`:service==='registry'?'Nhận heartbeat':'Sẵn sàng','activity'));
+          node.append(heading,text('div',info[2],'service-role'),bottom);node.onclick=()=>{opened=opened===service?null:service;instance=1;render();save();};
+          const feed=document.createElement('div');feed.className='feed';feed.setAttribute('aria-label','Thông báo '+info[0]);
+          for(const event of eventItems(service)){const line=document.createElement('div');line.className='event '+(event.active?'current':'');const time=text('time',timestamp(event.time));if(event.orderId){const button=text('button',event.message);button.type='button';button.onclick=()=>openOrder(event.orderId);line.append(time,button);}else line.append(time,text('span',event.message));feed.appendChild(line);}
+          row.append(node,feed);
+          if(opened===service)row.appendChild(serviceDetail(service));
+          container.appendChild(row);
+        }
+        globalThis.lucide?.createIcons?.({attrs:{width:20,height:20}});
+      }
+      function serviceDetail(service){
+        const panel=document.createElement('section');panel.className='service-detail';panel.id='soa-detail-'+service;
+        const header=document.createElement('div');header.className='detail-top';header.append(text('span',serviceInfo[service][0]+' · các đơn đã và đang xử lý'));
+        const controls=document.createElement('div');controls.className='detail-controls';const picker=document.createElement('select');picker.className='control';picker.setAttribute('aria-label','Bản sao dịch vụ');
+        for(let i=1;i<=serviceInfo[service][3];i++){const option=text('option','Bản sao '+i);option.value=i;picker.append(option);}picker.value=instance;picker.onchange=()=>{instance=Number(picker.value);render();save();};controls.appendChild(picker);
+        for(const action of ['Start','Stop','Kill','Restart']){const button=text('button',action,'control');button.type='button';button.dataset.op=action.toLowerCase();const key=service+':'+instance;button.disabled=action==='Start'?!offline[key]:Boolean(offline[key]);button.onclick=()=>{offline[key]=action==='Stop'||action==='Kill';if(action==='Kill')killedAt[key]=true;else delete killedAt[key];if(offline[key])for(const order of orders)if(operations.some(op=>op[0]===service&&current(order,op)&&replica(order,service,op[1])===instance))order.interrupted=true;render();save();};controls.appendChild(button);}
+        header.appendChild(controls);panel.appendChild(header);
+        const key=service+':'+instance;panel.append(text('div',offline[key]?(killedAt[key]?'Đã Kill · Registry chờ hết TTL':'Đã dừng'):'Container chạy · health OK','secondary'));
+        if(service==='registry'){panel.append(text('p','Registry không xử lý đơn hàng; chi tiết tại đây là đăng ký, heartbeat và loại bỏ bản sao.','secondary'));return panel;}
+        const wrapper=document.createElement('div');wrapper.className='table-wrap';const table=document.createElement('table');const head=document.createElement('thead');const tr=document.createElement('tr');for(const name of ['Đơn hàng','Thao tác tại dịch vụ','Trạng thái đơn hiện tại','Bản sao · thời gian'])tr.appendChild(text('th',name));head.append(tr);table.append(head);
+        const body=document.createElement('tbody');
+        for(const order of orders){const relevant=operations.filter(op=>op[0]===service&&order.phase>=op[1]&&replica(order,service,op[1])===instance);if(!relevant.length)continue;const op=relevant[relevant.length-1],done=order.phase>=op[2];const row=document.createElement('tr'),idCell=document.createElement('td'),link=text('button','#'+order.id,'order-link');link.type='button';link.onclick=()=>openOrder(order.id);idCell.appendChild(link);row.append(idCell,text('td',`${op[3]} · ${done?'đã xử lý':order.interrupted?'gián đoạn':'đang xử lý'}`),text('td',`${states[order.phase]}${order.interrupted?' · chờ đối soát':''}`),text('td',`#${instance} · ${done?(times[op[2]]-times[op[1]])+' ms':timestamp(order.base+times[op[1]])}`));body.appendChild(row);}
+        if(!body.children.length){const row=document.createElement('tr'),cell=text('td','Chưa có đơn cho bản sao này');cell.colSpan=4;row.appendChild(cell);body.appendChild(row);}table.appendChild(body);wrapper.appendChild(table);panel.appendChild(wrapper);return panel;
+      }
+      function draw(){
+        const area=root.querySelector('.overview'),bounds=area.getBoundingClientRect(),group=root.querySelector('[data-edges]');group.replaceChildren();if(view!=='system')return;
+        const edges=[['gateway','order',15],['order','gateway',27],['gateway','pricing',8],['gateway','inventory',1],['gateway','payment',-6]];
+        if(design.registryLinks)for(const service of ['gateway','order','pricing','inventory','payment'])edges.push([service,'registry',-13,true]);
+        for(const [from,to,offset,support] of edges){const a=root.querySelector('[data-node="'+from+'"]').getBoundingClientRect(),b=root.querySelector('[data-node="'+to+'"]').getBoundingClientRect();const x1=a.left-bounds.left-7,y1=a.top+a.height/2-bounds.top,x2=b.left-bounds.left-7,y2=b.top+b.height/2-bounds.top,lane=20+offset;
+          const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',`M${x1},${y1} H${lane} V${y2} H${x2}`);const active=orders.some(order=>!order.interrupted&&order.phase<8&&(to==='order'||operations.some(op=>op[0]===to&&current(order,op))));path.setAttribute('class','edge '+(support?'support':active?'active':''));path.setAttribute('marker-end','url(#soa-view-arrow)');group.appendChild(path);}
+      }
+      function orderView(){
+        const list=root.querySelector('[data-order-list]');list.replaceChildren();
+        for(const order of orders){const button=document.createElement('button');button.type='button';button.className='order-choice';button.setAttribute('aria-pressed',String(order.id===selectedOrder));button.append(text('span','Đơn #'+order.id),text('small',order.interrupted?'Chờ đối soát':states[order.phase]));button.onclick=()=>{selectedOrder=order.id;render();save();};list.appendChild(button);}
+        const order=orders.find(order=>order.id===selectedOrder)||orders[0];selectedOrder=order.id;
+        const detail=root.querySelector('[data-order-detail]');detail.replaceChildren();detail.append(text('div','Đơn #'+order.id,'order-heading'),text('div',`ord_demo_${order.id} · trace-demo-${order.id}`,'secondary'),text('div',order.interrupted?'Bị gián đoạn · chờ xác định kết quả':captions[order.phase],'order-now'));
+        const journey=document.createElement('ol');journey.className='journey';
+        for(const [name,start,end] of [['Tiếp nhận yêu cầu',0,1],['Lấy giá',1,2],['Giữ chỗ hàng',3,4],['Thanh toán',5,6],['Xác nhận hàng',7,8]]){const done=order.phase>=end,current=order.phase>=start&&order.phase<end;const item=document.createElement('li');item.className=done?'done':current?'current':'';item.append(text('div',name),text('small',done?timestamp(order.base+times[end])+` · ${times[end]-times[start]} ms`:current?(order.interrupted?'Chưa rõ kết quả':'Đang xử lý'):'Chưa thực hiện'));journey.appendChild(item);}detail.append(journey,text('div','Trạng thái lưu của đơn: '+states[order.phase],'secondary'));
+      }
+      function render(){
+        root.querySelector('#soa-system-view').hidden=view!=='system';root.querySelector('#soa-order-view').hidden=view!=='orders';for(const button of root.querySelectorAll('[data-view]'))button.setAttribute('aria-selected',String(button.dataset.view===view));
+        root.querySelector('[data-summary]').textContent=view==='system'?`Toàn hệ thống · ${orders.filter(order=>order.phase<8).length} đơn chưa kết thúc`:'Chỉ theo dõi một đơn đã chọn';root.querySelector('[data-run]').textContent=timer?'Tạm dừng quan sát':'Gửi đơn mẫu mới';populateRows();orderView();requestAnimationFrame(draw);
+      }
+      function allocate(order){for(const op of operations.filter(op=>op[1]===order.phase)){const target=replica(order,op[0],op[1]);if(offline[op[0]+':'+target])order.interrupted=true;}}
+      function advance(){for(const order of orders)if(!order.interrupted){order.phase=Math.min(8,order.phase+1);allocate(order);}if(orders.every(order=>order.phase===8||order.interrupted)){clearInterval(timer);timer=null;}render();save();}
+      root.querySelector('[data-next]').onclick=()=>{clearInterval(timer);timer=null;advance();};
+      root.querySelector('[data-run]').onclick=()=>{if(timer){clearInterval(timer);timer=null;render();return;}const order={id:nextId++,phase:0,base:37448000+(nextId-126)*1500};allocate(order);orders.push(order);if(orders.length>6)orders.shift();if(!order.interrupted)timer=setInterval(advance,1000);render();save();};
+      for(const button of root.querySelectorAll('[data-view]'))button.onclick=()=>{view=button.dataset.view;render();save();};
+      for(const order of orders)for(const op of operations.filter(op=>order.phase>=op[1]))replica(order,op[0],op[1]);
+      render();new ResizeObserver(draw).observe(root.querySelector('.overview'));
+      window.addEventListener('openai:set_globals',event=>{const state=event.detail?.globals?.widgetState?.privateContent;if(!state)return;if(state.view==='system'||state.view==='orders')view=state.view;if(orders.some(order=>order.id===state.order))selectedOrder=state.order;if(typeof state.registryLinks==='boolean')design.registryLinks=state.registryLinks;render();});
+      if(globalThis.Tweak){const tweak=new Tweak({container:root.querySelector('.shell'),onChange:()=>{render();save();}});tweak.addToggle(design,'registryLinks',{label:'Hiện kết nối Registry'});}
+    })();
+  </script>
+</div>

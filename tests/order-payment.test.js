@@ -11,6 +11,7 @@ const path = require('node:path');
 
 const { createRegistryServer, Registry } = require('../services/registry/registry');
 const { createGatewayServer } = require('../services/gateway/gateway');
+const { createConsoleServer } = require('../services/demo-console/server');
 const { RegistryClient } = require('../packages/registry-client');
 const { startJavaPayment } = require('./helpers/java-payment');
 const { startJavaOrder } = require('./helpers/java-order');
@@ -98,7 +99,7 @@ async function setup(t, { paymentReplicas = 2, payment = {}, order = {} } = {}) 
     await registration.register();
   }
   const reconciler = { runOnce: () => orderHost.reconcileOnce() };
-  return { gwUrl, paymentStore, reconciler, inventoryStore, addPayment };
+  return { gwUrl, registryUrl, paymentStore, reconciler, inventoryStore, addPayment };
 }
 
 async function post(url, body, key) {
@@ -195,6 +196,29 @@ test('payment: hoàn tiền lũy đẳng', async (t) => {
 
 // ---------------------------------------------------------------------------------------------
 // Order Orchestrator
+
+test('console: mất phản hồi ở client, gửi lại cùng khóa lấy đúng đơn và sổ cái qua Gateway', async (t) => {
+  const { gwUrl, registryUrl, inventoryStore } = await setup(t);
+  const server = createConsoleServer({ gateway: gwUrl, registry: registryUrl });
+  const url = `http://127.0.0.1:${await listen(server)}/api`;
+  t.after(() => server.close());
+  const directory = await (await fetch(`${url}/services`)).json();
+  assert.strictEqual(directory['order-service'].length, 2);
+  const first = await fetch(`${url}/orders`, {
+    method: 'POST', body: JSON.stringify(newOrder()),
+    headers: { 'content-type': 'application/json', 'idempotency-key': 'console-1', 'x-demo-drop-response': '1' },
+  });
+  assert.strictEqual(first.status, 502);
+  assert.deepStrictEqual(await first.json(), { error: 'demo_response_lost' });
+  const retry = await post(`${url}/orders`, newOrder(), 'console-1');
+  assert.strictEqual(retry.status, 200);
+  assert.strictEqual(retry.headers.get('idempotent-replayed'), 'true');
+  assert.ok(retry.headers.get('x-served-by'));
+  assert.strictEqual(retry.data.state, 'COMPLETED');
+  const ledger = await (await fetch(`${url}/payments/_ledger?orderId=${retry.data.orderId}`)).json();
+  assert.strictEqual(ledger.charges, 1);
+  assert.strictEqual((await inventoryStore.getStock('P1')).onHand, 8);
+});
 
 test('order: thiếu khóa tạo đơn -> 400, không giữ hàng hay tính tiền', async (t) => {
   const { gwUrl, inventoryStore, paymentStore } = await setup(t);

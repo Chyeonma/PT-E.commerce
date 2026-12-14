@@ -1,5 +1,6 @@
 package vn.ptecommerce.payment.application;
 
+import java.util.function.BiConsumer;
 import java.util.List;
 import java.util.UUID;
 
@@ -15,12 +16,19 @@ public final class PaymentService {
     private final PaymentStore store;
     private final PaymentProcessor processor;
     private final String instanceId;
+    private final BiConsumer<String, PaymentStatus> onChange;
     private final long leaseMs;
 
     public PaymentService(PaymentStore store, PaymentProcessor processor, String instanceId, long leaseMs) {
+        this(store, processor, instanceId, leaseMs, (id, state) -> {});
+    }
+
+    public PaymentService(PaymentStore store, PaymentProcessor processor, String instanceId, long leaseMs,
+                             BiConsumer<String, PaymentStatus> onChange) {
         this.store = store;
         this.processor = processor;
         this.instanceId = instanceId;
+        this.onChange = onChange;
         this.leaseMs = leaseMs;
     }
 
@@ -42,6 +50,7 @@ public final class PaymentService {
         PaymentRecord completed = store.completeCharge(
                 claim.payment().paymentId(), outcome.succeeded(), outcome.failureCode()
         );
+        onChange.accept(completed.orderId(), completed.status());
         return new ChargeResult(completed.originalChargeResult(), false, outcome.dropResponse());
     }
 
@@ -50,6 +59,9 @@ public final class PaymentService {
         PaymentRecord payment = requirePayment(result.payment(), paymentId);
         if (payment.status() != PaymentStatus.REFUNDED) {
             throw PaymentException.notRefundable(payment);
+        }
+        if (result.changed()) {
+            onChange.accept(payment.orderId(), payment.status());
         }
         return payment;
     }

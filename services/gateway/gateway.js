@@ -1,5 +1,7 @@
 'use strict';
 
+const { publish } = require('../../packages/service-kit/demo-events');
+
 /**
  * API Gateway / bộ chuyển mạch logic (Hình 3-12).
  *
@@ -51,9 +53,9 @@ class RegistryLookup {
     return healthy.length ? healthy : instances;
   }
 
-  async getInstances(serviceName) {
+  async getInstances(serviceName, fresh = false) {
     const cached = this.cache.get(serviceName);
-    if (cached && Date.now() - cached.fetchedAt < this.cacheTtlMs) return cached.instances;
+    if (!fresh && cached && Date.now() - cached.fetchedAt < this.cacheTtlMs) return cached.instances;
     try {
       const res = await fetch(`${this.registryUrl}/services/${encodeURIComponent(serviceName)}`, {
         signal: AbortSignal.timeout(2000),
@@ -134,6 +136,24 @@ function forwardOnce({ instance, method, path, headers, body, timeoutMs }) {
   });
 }
 
+// Describe known routes without copying paths, query strings, keys or request bodies.
+function describeCall(req, pathname) {
+  const [, resource, id, action, suffix] = pathname.split('/');
+  const post = req.method === 'POST';
+  if (resource === 'orders') return post ? { operation: 'create' } : { operation: 'lookup', orderId: id };
+  const orderId = req.headers['x-order-id'];
+  if (resource === 'pricing' && id === 'prices' && action) {
+    let sku;
+    try { sku = decodeURIComponent(action); } catch { /* Do not interfere with forwarding. */ }
+    return { orderId, operation: req.method === 'PUT' ? 'priceUpdate' : 'price', sku };
+  }
+  if (resource === 'inventory' && id === 'reservations' && post) {
+    return { orderId, operation: ['release', 'confirm'].includes(suffix) ? suffix : 'reserve' };
+  }
+  if (resource === 'payments' && post) return { orderId, operation: action === 'refund' ? 'refund' : 'charge' };
+  return { orderId, operation: 'request' };
+}
+
 function createGatewayServer({
   registryUrl,
   routes,
@@ -145,11 +165,14 @@ function createGatewayServer({
   if (!registryUrl) throw new Error('registryUrl is required');
   const lookup = new RegistryLookup({ registryUrl, cacheTtlMs, logger });
   const rr = new RoundRobin();
+  const observerRR = new RoundRobin();
   let requestSeq = 0;
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://gateway');
-    const requestId = req.headers['x-request-id'] || `gw-${Date.now().toString(36)}-${(++requestSeq).toString(36)}`;
+    const snapshot = req.method === 'GET' && req.headers['x-console-read'] === '1';
+    const callId = `gw-${Date.now().toString(36)}-${(++requestSeq).toString(36)}`;
+    const requestId = req.headers['x-request-id'] || callId;
 
     // --- Endpoint nội bộ của gateway ---
     if (url.pathname === '/health') return sendJson(res, 200, { status: 'ok' });
@@ -157,7 +180,7 @@ function createGatewayServer({
       const out = [];
       for (const r of routes) {
         let instances = [];
-        try { instances = await lookup.getInstances(r.service); } catch { /* registry down */ }
+        try { instances = await lookup.getInstances(r.service, snapshot); } catch { /* registry down */ }
         out.push({ ...r, instances: instances.map((i) => ({ instanceId: i.instanceId, endpoint: i.endpoint })) });
       }
       return sendJson(res, 200, { routes: out });
@@ -175,20 +198,34 @@ function createGatewayServer({
     }
 
     // --- Bước 2: tra cứu registry + round-robin ---
+    // Snapshot reads by the observer must not generate their own activity.
+    const context = describeCall(req, url.pathname);
+    let attempt = 0;
+    let startedAt = Date.now();
+    let start = performance.now();
+    const report = (type, instanceId, status, error, response = {}) => {
+      if (snapshot) return;
+      const orderId = context.operation === 'create' ? response['x-order-id'] : context.orderId;
+      publish(type, { ...context, orderId, service: route.service, instanceId, status, method: req.method,
+        callId, requestId, attempt, startedAt, error, replayed: response['idempotent-replayed'] === 'true',
+        durationMs: type === 'gateway.routing' ? undefined : Math.round(performance.now() - start) });
+    };
     let instances;
     try {
-      instances = lookup.filterHealthy(await lookup.getInstances(route.service));
+      instances = lookup.filterHealthy(await lookup.getInstances(route.service, snapshot));
     } catch (err) {
+      report('gateway.failed', null, 503, 'registry_unavailable');
       return sendJson(res, 503, { error: 'registry_unavailable', message: err.message, requestId });
     }
     if (instances.length === 0) {
+      report('gateway.failed', null, 503, 'no_available_instance');
       return sendJson(res, 503, { error: 'no_available_instance', service: route.service, requestId });
     }
 
     const method = req.method.toUpperCase();
     const idempotencyKey = req.headers['idempotency-key'];
     const retryable = IDEMPOTENT_METHODS.has(method) || Boolean(idempotencyKey);
-    const candidates = rr.order(route.service, instances);
+    const candidates = (snapshot ? observerRR : rr).order(route.service, instances);
     const attempts = retryable ? candidates : candidates.slice(0, 1);
 
     let upstreamPath = url.pathname;
@@ -209,6 +246,10 @@ function createGatewayServer({
     const tried = [];
     for (const instance of attempts) {
       tried.push(instance.instanceId);
+      attempt = tried.length;
+      startedAt = Date.now();
+      start = performance.now();
+      report('gateway.routing', instance.instanceId);
       try {
         const upstreamRes = await forwardOnce({
           instance, method, path: upstreamPath, headers, body, timeoutMs: upstreamTimeoutMs,
@@ -223,11 +264,13 @@ function createGatewayServer({
         outHeaders['x-gateway-attempts'] = String(tried.length);
         res.writeHead(upstreamRes.statusCode, outHeaders);
         upstreamRes.pipe(res);
+        report('gateway.routed', instance.instanceId, upstreamRes.statusCode, undefined, upstreamRes.headers);
         logger.log(`[gateway] ${requestId} ${method} ${url.pathname} -> ${route.service}/${instance.instanceId} ${upstreamRes.statusCode} (attempt ${tried.length})`);
         return;
       } catch (err) {
         logger.warn(`[gateway] ${requestId} ${method} ${url.pathname} -> ${route.service}/${instance.instanceId} failed: ${err.code || err.message}`);
         // Instance có thể đã chết: buộc tra cứu lại registry ở request sau.
+        report('gateway.failed', instance.instanceId, undefined, err.code || 'connection_failed');
         lookup.invalidate(route.service);
         lookup.markDown(instance.instanceId, quarantineMs);
       }
@@ -245,6 +288,7 @@ function createGatewayServer({
     });
   });
 
+  server.once('listening', () => publish('gateway.started'));
   server.lookup = lookup;
   return server;
 }

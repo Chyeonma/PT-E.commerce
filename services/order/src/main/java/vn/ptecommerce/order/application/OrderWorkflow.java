@@ -49,7 +49,7 @@ public final class OrderWorkflow {
         String currency = null;
 
         for (OrderItem item : order.items) {
-            ServiceResponse<Price> response = retry(lease, () -> clients.getPrice(item.sku()));
+            ServiceResponse<Price> response = retry(lease, () -> clients.getPrice(order.orderId, item.sku()));
             if (response.retryable()) {
                 return pause(order, "pricing: " + response.describe());
             }

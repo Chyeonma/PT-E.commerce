@@ -16,6 +16,9 @@ docker compose logs --tail=40 order-service payment-service
 docker compose down
 ```
 
+Khi hệ thống đang chạy, mở [Demo Console](http://127.0.0.1:4100) để tạo đơn, gửi lại
+cùng khóa và kiểm tra sổ cái. Xem [hướng dẫn thử các tình huống lỗi](services/demo-console/README.md).
+
 Gateway ở cổng **8080**, Registry ở **4000**. Inventory, Pricing, Order và Payment
 mỗi dịch vụ có hai bản sao; cổng backend chỉ dùng trong mạng Compose.
 
@@ -28,6 +31,7 @@ giữ lại các volume. FileStore hiện phù hợp với các bản sao trên 
 | Thư mục | Vai trò |
 |---|---|
 | `services/registry`, `services/gateway` | Danh bạ, heartbeat, định tuyến, round-robin và retry |
+| `services/demo-console` | Giao diện cục bộ để quan sát dịch vụ, tạo và theo dõi đơn hàng |
 | `services/inventory`, `services/pricing` | Tồn kho, giữ hàng có TTL, giá sản phẩm; Node.js |
 | `services/order` | Order Java 21: API, điều phối, đối soát, PostgreSQL và Maven Wrapper riêng |
 | `services/payment` | Payment Java 21: mã nguồn, test, `pom.xml`, `mvnw`, `mvnw.cmd` và `.mvn/` |

@@ -105,6 +105,17 @@ test('gateway: round-robin across instances', async (t) => {
   assert.deepStrictEqual(served, ['a', 'b', 'c', 'a', 'b', 'c']);
 });
 
+test('gateway: console reads do not advance business round-robin', async (t) => {
+  const { gwUrl } = await setup(t, ['a', 'b']);
+  const read = async (headers) => {
+    const res = await fetch(gwUrl + '/inventory/stock', { headers });
+    return (await res.json()).name;
+  };
+  assert.strictEqual(await read(), 'a');
+  assert.strictEqual(await read({ 'x-console-read': '1' }), 'a');
+  assert.strictEqual(await read(), 'b');
+});
+
 test('gateway: new replica starts receiving traffic', async (t) => {
   const { gwUrl, registryUrl } = await setup(t, ['a']);
   const extra = backend('b');

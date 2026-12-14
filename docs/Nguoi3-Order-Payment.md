@@ -166,6 +166,15 @@ Máy trạng thái `CREATED → PRICED → RESERVED → PAYMENT_PENDING → PAID
 - Đã thanh toán nhưng xác nhận hàng bị `409` (hết hạn hoặc đã giải phóng) → hoàn tiền (bước bù kiểu Saga). Nhóm chọn cách này thay cho 2PC vì các dịch vụ độc lập, giao tiếp qua HTTP và không có bộ điều phối giao dịch chung.
 - Không giải phóng được giữ hàng cũng không sao, vì giữ hàng là soft-state và tự hết hạn theo TTL.
 
+## Lưu trữ dữ liệu
+
+Trong [cấu hình Compose](../docker-compose.yml), Order và Payment dùng chung một container
+PostgreSQL. Các bản sao Order dùng bảng `orders` để nhận quyền xử lý đơn. Các bản sao
+Payment dùng `payments` và `payment_ledger` để chống tính tiền lặp. Hai dịch vụ gọi nhau
+qua Gateway và mỗi dịch vụ chỉ truy cập bảng của mình.
+
+Inventory và Pricing dùng `FileStore` trên volume `shared-data` cho các bản sao chạy cùng máy.
+
 ## Biến môi trường
 
 | Dịch vụ | Biến |
