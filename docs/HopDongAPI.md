@@ -43,7 +43,7 @@ Tài liệu liên quan: [Đề tài](chu%20de/DeTai.md) · [Sơ đồ](chu%20de/
 - Bên nhận phải xử lý:
   - Cùng khóa, cùng nội dung → **trả lại kết quả lần đầu** (kèm header `Idempotent-Replayed: true`) và không thực hiện lại.
   - Cùng khóa, khác nội dung → `422 idempotency_key_mismatch`.
-  - Cùng khóa, lần đầu còn đang xử lý → `409 idempotency_in_progress` + `Retry-After`.
+  - Cùng khóa, lần đầu còn đang xử lý → Payment trả `409 idempotency_in_progress` và `Retry-After`. Order trả `202` cùng trạng thái hiện tại của đơn.
 
 ### Cấu trúc lỗi
 
@@ -167,7 +167,10 @@ Sổ cái các lần tính tiền/hoàn tiền thực sự đã ghi nhận:
 
 ## 5. Order — người 3
 
-### `POST /orders` — CreateOrder (nên có `Idempotency-Key` từ client)
+### `POST /orders` — CreateOrder (**bắt buộc** `Idempotency-Key` từ client)
+
+Client sinh một khóa duy nhất cho mỗi lần đặt hàng, ví dụ UUID, trước khi gửi lần đầu.
+Nếu mất phản hồi, gửi lại cùng khóa và cùng nội dung. Khóa mới sẽ tạo đơn mới dù giỏ hàng giống nhau.
 
 ```json
 Request { "customerId": "c1", "items": [{ "sku": "P1", "quantity": 2 }],
@@ -179,6 +182,7 @@ Request { "customerId": "c1", "items": [{ "sku": "P1", "quantity": 2 }],
 | 201 | Đơn mới, đã chạy đến trạng thái kết thúc (`COMPLETED`, `FAILED`, `REFUNDED`) |
 | 202 | Đơn còn dở (kể cả gửi lại khóa cũ), bộ đối soát sẽ xử lý tiếp |
 | 200 | Gửi lại cùng `Idempotency-Key`, cùng nội dung và đơn đã kết thúc → trả đơn đã có |
+| 400 | `idempotency_key_required` khi thiếu khóa, khóa rỗng hoặc chỉ có khoảng trắng. Chưa tạo đơn, giữ hàng hay tính tiền. |
 | 422 | Khóa tạo đơn đã dùng với khách hàng, giỏ hàng hoặc phương thức thanh toán khác |
 
 Số lượng và tổng tiền phải là số nguyên dương, tối đa `9007199254740991`, để các dịch vụ Java/Node.js cùng xử lý chính xác.

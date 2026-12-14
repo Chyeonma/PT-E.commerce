@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
@@ -195,6 +196,43 @@ test('payment: hoàn tiền lũy đẳng', async (t) => {
 // ---------------------------------------------------------------------------------------------
 // Order Orchestrator
 
+test('order: thiếu khóa tạo đơn -> 400, không giữ hàng hay tính tiền', async (t) => {
+  const { gwUrl, inventoryStore, paymentStore } = await setup(t);
+  const result = await post(`${gwUrl}/orders`, newOrder());
+  assert.strictEqual(result.status, 400);
+  assert.strictEqual(result.data.error, 'idempotency_key_required');
+  assert.deepStrictEqual(await inventoryStore.listReservations(), []);
+  assert.deepStrictEqual(await paymentStore.ledgerFor(), []);
+});
+
+test('order: mất phản hồi CreateOrder sau khi tính tiền -> gửi lại chỉ trừ kho và tính tiền một lần', async (t) => {
+  const { gwUrl, inventoryStore, paymentStore } = await setup(t);
+  // Chuyển yêu cầu đến Gateway rồi ngắt kết nối trước khi client nhận kết quả.
+  const proxy = http.createServer((req, res) => {
+    const upstream = http.request(`${gwUrl}/orders`, { method: 'POST', headers: req.headers }, (response) => {
+      response.on('end', () => res.destroy());
+      response.resume();
+    });
+    upstream.on('error', () => res.destroy());
+    req.pipe(upstream);
+  });
+  const port = await listen(proxy);
+  t.after(() => proxy.close());
+  const body = newOrder();
+  await assert.rejects(post(`http://127.0.0.1:${port}/orders`, body, 'client-lost'), TypeError);
+  const ledger = await paymentStore.ledgerFor();
+  assert.strictEqual(ledger.length, 1);
+  assert.strictEqual(ledger[0].kind, 'charge');
+
+  const retry = await post(`${gwUrl}/orders`, body, 'client-lost');
+  assert.strictEqual(retry.status, 200);
+  assert.strictEqual(retry.headers.get('idempotent-replayed'), 'true');
+  assert.strictEqual(retry.data.orderId, ledger[0].orderId);
+  assert.strictEqual(retry.data.state, 'COMPLETED');
+  assert.deepStrictEqual(await paymentStore.ledgerFor(), ledger);
+  assert.strictEqual((await inventoryStore.getStock('P1')).onHand, 8);
+});
+
 test('order: luồng thành công lấy giá -> giữ hàng -> thanh toán -> xác nhận -> COMPLETED', async (t) => {
   const { gwUrl, paymentStore, inventoryStore } = await setup(t);
   const r = await post(`${gwUrl}/orders`, newOrder(), 'client-1');
@@ -230,7 +268,7 @@ test('order: CreateOrder gửi lại cùng Idempotency-Key -> cùng đơn, khôn
 
 test('order: giỏ nhiều SKU được giữ và xác nhận qua các bản sao Inventory thật', async (t) => {
   const { gwUrl, inventoryStore, paymentStore } = await setup(t);
-  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'P1', quantity: 2 }, { sku: 'P2', quantity: 3 }] }));
+  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'P1', quantity: 2 }, { sku: 'P2', quantity: 3 }] }), 'multi-sku');
   assert.strictEqual(r.data.state, 'COMPLETED');
   assert.strictEqual(r.data.totalAmount, 450000);
   assert.strictEqual((await inventoryStore.getStock('P1')).onHand, 8);
@@ -240,7 +278,7 @@ test('order: giỏ nhiều SKU được giữ và xác nhận qua các bản sao
 
 test('order: giỏ thiếu một SKU không giữ một phần và không tính tiền', async (t) => {
   const { gwUrl, inventoryStore, paymentStore } = await setup(t);
-  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'P1', quantity: 2 }, { sku: 'P3', quantity: 2 }] }));
+  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'P1', quantity: 2 }, { sku: 'P3', quantity: 2 }] }), 'cart-shortage');
   assert.strictEqual(r.data.state, 'FAILED');
   assert.strictEqual(r.data.failureReason, 'out_of_stock');
   assert.strictEqual((await inventoryStore.getStock('P1')).available, 10);
@@ -250,7 +288,7 @@ test('order: giỏ thiếu một SKU không giữ một phần và không tính 
 
 test('order: Pricing thật không tìm thấy SKU -> FAILED unknown_product', async (t) => {
   const { gwUrl, paymentStore } = await setup(t);
-  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'UNKNOWN', quantity: 1 }] }));
+  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'UNKNOWN', quantity: 1 }] }), 'unknown-sku');
   assert.strictEqual(r.data.state, 'FAILED');
   assert.strictEqual(r.data.failureReason, 'unknown_product');
   assert.strictEqual(await charges(paymentStore, r.data.orderId), 0);
@@ -258,7 +296,7 @@ test('order: Pricing thật không tìm thấy SKU -> FAILED unknown_product', a
 
 test('order: hết hàng -> FAILED out_of_stock, không tính tiền', async (t) => {
   const { gwUrl, paymentStore } = await setup(t);
-  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'P3', quantity: 2 }] }));
+  const r = await post(`${gwUrl}/orders`, newOrder({ items: [{ sku: 'P3', quantity: 2 }] }), 'out-of-stock');
   assert.strictEqual(r.data.state, 'FAILED');
   assert.strictEqual(r.data.failureReason, 'out_of_stock');
   assert.strictEqual((await paymentStore.ledgerFor()).length, 0);
@@ -266,7 +304,7 @@ test('order: hết hàng -> FAILED out_of_stock, không tính tiền', async (t)
 
 test('order: thanh toán bị từ chối -> FAILED payment_declined, hàng được giải phóng', async (t) => {
   const { gwUrl, inventoryStore } = await setup(t);
-  const r = await post(`${gwUrl}/orders`, newOrder({ payment: { token: 'tok_declined' } }));
+  const r = await post(`${gwUrl}/orders`, newOrder({ payment: { token: 'tok_declined' } }), 'declined');
   assert.strictEqual(r.data.state, 'FAILED');
   assert.strictEqual(r.data.failureReason, 'payment_declined');
   assert.strictEqual((await inventoryStore.getStock('P1')).available, 10);
@@ -274,14 +312,14 @@ test('order: thanh toán bị từ chối -> FAILED payment_declined, hàng đư
 
 test('order: Payment mất phản hồi -> Gateway/Order gửi lại cùng khóa -> COMPLETED, 1 lần tính tiền', async (t) => {
   const { gwUrl, paymentStore } = await setup(t, { payment: { enableFaults: true } });
-  const r = await post(`${gwUrl}/orders`, newOrder({ payment: { token: 'tok_lost_response' } }));
+  const r = await post(`${gwUrl}/orders`, newOrder({ payment: { token: 'tok_lost_response' } }), 'lost-payment');
   assert.strictEqual(r.data.state, 'COMPLETED');
   assert.strictEqual(await charges(paymentStore, r.data.orderId), 1);
 });
 
 test('order: giữ hàng hết hạn trước khi thanh toán -> FAILED, không tính tiền', async (t) => {
   const { gwUrl, paymentStore } = await setup(t, { order: { reservationTtlSeconds: 0.5, paymentSafetyMarginMs: 1000 } });
-  const r = await post(`${gwUrl}/orders`, newOrder());
+  const r = await post(`${gwUrl}/orders`, newOrder(), 'expired-before-pay');
   assert.strictEqual(r.data.state, 'FAILED');
   assert.strictEqual(r.data.failureReason, 'reservation_expired');
   assert.strictEqual((await paymentStore.ledgerFor()).length, 0);
@@ -292,7 +330,7 @@ test('order: đã thanh toán nhưng giữ hàng hết hạn khi xác nhận -> 
     payment: { processingDelayMs: 600 },
     order: { reservationTtlSeconds: 0.3, paymentSafetyMarginMs: 0 },
   });
-  const r = await post(`${gwUrl}/orders`, newOrder());
+  const r = await post(`${gwUrl}/orders`, newOrder(), 'expired-after-pay');
   assert.strictEqual(r.data.state, 'REFUNDED');
   assert.strictEqual(r.data.failureReason, 'reservation_expired');
   const ledger = await paymentStore.ledgerFor(r.data.orderId);
@@ -302,7 +340,7 @@ test('order: đã thanh toán nhưng giữ hàng hết hạn khi xác nhận -> 
 
 test('order: Payment chưa có bản sao nào -> 202 PAYMENT_PENDING, đối soát hoàn tất khi Payment lên lại', async (t) => {
   const { gwUrl, paymentStore, reconciler, addPayment } = await setup(t, { paymentReplicas: 0 });
-  const r = await post(`${gwUrl}/orders`, newOrder());
+  const r = await post(`${gwUrl}/orders`, newOrder(), 'payment-down');
   assert.strictEqual(r.status, 202);
   assert.strictEqual(r.data.state, 'PAYMENT_PENDING');
   assert.match(r.data.lastError, /payment outcome unknown/);
@@ -333,7 +371,7 @@ test('order: mất kết quả charge trước hạn -> đối soát sau hạn v
     paymentReplicas: 1, payment: { enableFaults: true },
     order: { attempts: 1, reservationTtlSeconds: 0.5, paymentSafetyMarginMs: 0 },
   });
-  const created = await post(`${gwUrl}/orders`, newOrder({ payment: { token: 'tok_lost_response' } }));
+  const created = await post(`${gwUrl}/orders`, newOrder({ payment: { token: 'tok_lost_response' } }), 'late-replay');
   assert.strictEqual(created.data.state, 'PAYMENT_PENDING');
   assert.strictEqual(await charges(paymentStore, created.data.orderId), 1);
   await new Promise((resolve) => setTimeout(resolve,

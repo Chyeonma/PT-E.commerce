@@ -93,9 +93,14 @@ public final class OrderHttpServer implements AutoCloseable {
     }
 
     private void createOrder(HttpExchange exchange) throws IOException, InterruptedException {
+        String clientKey = exchange.getRequestHeaders().getFirst("Idempotency-Key");
+        if (clientKey == null || clientKey.isBlank()) {
+            sendError(exchange, 400, "idempotency_key_required", "Idempotency-Key header is required");
+            return;
+        }
+
         JsonNode body = readBody(exchange);
         CreateOrderCommand command = CreateOrderRequest.parse(body);
-        String clientKey = exchange.getRequestHeaders().getFirst("Idempotency-Key");
         OrderOrchestrator.CreateResult result = orchestrator.create(command, clientKey);
 
         int status = 201;
