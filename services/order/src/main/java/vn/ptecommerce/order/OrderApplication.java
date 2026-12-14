@@ -11,6 +11,7 @@ import vn.ptecommerce.order.application.OrderReconciler;
 import vn.ptecommerce.order.application.OrderSettings;
 import vn.ptecommerce.order.domain.OrderStore;
 import vn.ptecommerce.order.infrastructure.discovery.RegistryClient;
+import vn.ptecommerce.order.infrastructure.DemoEvents;
 import vn.ptecommerce.order.infrastructure.http.GatewayOrderClients;
 import vn.ptecommerce.order.infrastructure.persistence.MemoryOrderStore;
 import vn.ptecommerce.order.infrastructure.persistence.PostgresOrderStore;
@@ -28,7 +29,8 @@ public final class OrderApplication {
         String gatewayUrl = env("GATEWAY_URL", "http://localhost:8080");
         long timeoutMs = number("DOWNSTREAM_TIMEOUT_MS", 5000, 1, Integer.MAX_VALUE);
         GatewayOrderClients clients = new GatewayOrderClients(gatewayUrl, Duration.ofMillis(timeoutMs));
-        OrderOrchestrator orchestrator = new OrderOrchestrator(store, clients, settings, instanceId, Clock.systemUTC());
+        OrderOrchestrator orchestrator = new OrderOrchestrator(store, clients, settings, instanceId,
+                Clock.systemUTC(), DemoEvents.publisher(instanceId));
         OrderReconciler reconciler = new OrderReconciler(orchestrator);
         OrderHttpServer server = new OrderHttpServer(new InetSocketAddress(port), orchestrator, instanceId);
         RegistryClient registry = createRegistry(instanceId, server.port());

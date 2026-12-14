@@ -2,10 +2,12 @@
 
 Trạng thái: bản nháp để thảo luận. Nhánh phát triển: `feature/demo-console`.
 
-Giao diện phục vụ demo hệ thống đặt hàng trên máy tính: quan sát các dịch vụ,
-gửi request, theo dõi đơn hàng và điều khiển từng bản sao. Các chức năng dưới đây
-là mục tiêu thiết kế; [trang HTML hiện tại](../../services/demo-console/index.html)
-vẫn sử dụng dữ liệu minh họa.
+[Demo Console](../../services/demo-console/README.md) đã kết nối với Gateway và Registry.
+Trang tổng quan hiển thị các bản sao đăng ký, tuyến, giá và tồn kho. Client tạo đơn,
+gửi lại cùng khóa và xem lịch sử xử lý, các lần gửi và sổ cái của đơn đã chọn.
+Console nhận sự kiện trực tiếp qua SSE, có nút **Cập nhật** và tự đọc lại dữ liệu
+khi kết nối lại. Từ **Sự kiện dịch vụ**, bấm mã đơn để mở trang theo dõi.
+Điều khiển tiến trình, chỉnh sửa dữ liệu và lưu nhật ký lâu dài vẫn là đề xuất.
 
 ## Các tài liệu
 
@@ -35,7 +37,8 @@ hoàn tiền và các tình huống lỗi mô phỏng.
 
 ## Quy ước về hiện trạng
 
-“API đã có” nghĩa là backend có endpoint tương ứng; giao diện chưa tích hợp endpoint đó.
+“API đã có” nghĩa là backend có endpoint tương ứng. Xem hướng dẫn Demo Console để biết
+chức năng nào đã có trên giao diện.
 “Cần bổ sung” nghĩa là phải thêm khả năng ở backend hoặc phần thu thập dữ liệu trước khi
 giao diện có thể cung cấp chức năng đầy đủ.
 

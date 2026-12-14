@@ -8,6 +8,7 @@ import vn.ptecommerce.payment.application.PaymentService;
 import vn.ptecommerce.payment.domain.PaymentProcessor;
 import vn.ptecommerce.payment.domain.PaymentStore;
 import vn.ptecommerce.payment.infrastructure.discovery.RegistryClient;
+import vn.ptecommerce.payment.infrastructure.DemoEvents;
 import vn.ptecommerce.payment.infrastructure.persistence.MemoryPaymentStore;
 import vn.ptecommerce.payment.infrastructure.persistence.PostgresPaymentStore;
 import vn.ptecommerce.payment.infrastructure.processor.SimulatedPaymentProcessor;
@@ -29,7 +30,7 @@ public final class PaymentApplication {
                 env("ENABLE_FAULTS", "0").equals("1")
         );
         PaymentService service = new PaymentService(store, processor, instanceId,
-                number("PAYMENT_LEASE_MS", 10000, 1, Long.MAX_VALUE));
+                number("PAYMENT_LEASE_MS", 10000, 1, Long.MAX_VALUE), DemoEvents.publisher(instanceId));
         PaymentHttpServer server = new PaymentHttpServer(new InetSocketAddress(port), service, instanceId);
         RegistryClient registry = createRegistryClient(instanceId, server.port());
         registerShutdownHook(server, registry, store);
