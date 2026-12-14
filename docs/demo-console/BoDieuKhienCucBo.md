@@ -50,13 +50,8 @@ Bộ điều khiển luôn chỉ bind `127.0.0.1` vì có quyền tắt/bật co
   dịch vụ) để tránh tạo quá nhiều container làm cạn tài nguyên máy.
 - Không cho phép thao tác lên container không có nhãn `com.docker.compose.project`
   trùng với dự án.
-- Về `postgres`: hiện tại Compose dùng 1 container PostgreSQL cho Order và Payment
-  (tách riêng bảng `orders` và `payments`/`payment_ledger`, chỉ giao tiếp qua Gateway),
-  còn Inventory/Pricing dùng `FileStore` trên `shared-data`. Theo hướng tách CSDL riêng
-  cho từng dịch vụ và hỗ trợ chạy đa máy, hệ thống sẽ cần **3 container PostgreSQL**
-  (Order, Payment và khối Inventory/Pricing); khi đó bộ điều khiển cục bộ cũng không
-  lộ nút Start/Stop/Kill/Scale cho các container DB hạ tầng này. Xem thêm tại
-  [Order và Payment](../Nguoi3-Order-Payment.md#ghi-chú-về-tầng-dữ-liệu-postgresql-hiện-trạng-và-hướng-tách-3-container).
+- Xem [cách Order và Payment lưu trữ dữ liệu](../Nguoi3-Order-Payment.md#lưu-trữ-dữ-liệu)
+  trong container PostgreSQL dùng chung.
 
 ## 4. Ánh xạ Container ↔ Dịch vụ ↔ `instanceId`
 

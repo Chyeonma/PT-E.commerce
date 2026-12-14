@@ -107,6 +107,7 @@ Backend hiện chưa có API điều khiển container dành cho giao diện. C�
 cục bộ quản lý đúng các dịch vụ của dự án, ánh xạ container với `instanceId`, trả tiến
 độ lệnh và quan sát trạng thái sau thao tác. Các kiểm tra health của từng bản sao cũng
 cần được thực hiện từ bên trong mạng dịch vụ vì cổng backend không mở ra máy chủ.
+Xem đề xuất chi tiết tại [Bộ điều khiển cục bộ](BoDieuKhienCucBo.md).
 
 Lịch sử đăng ký và xử lý đầy đủ cần được thu thập thêm như mô tả trong
 [Thông báo và theo dõi](ThongBaoVaTheoDoi.md). Xóa bản ghi Registry không phải cách

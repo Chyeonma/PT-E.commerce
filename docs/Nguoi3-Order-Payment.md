@@ -166,15 +166,14 @@ Máy trạng thái `CREATED → PRICED → RESERVED → PAYMENT_PENDING → PAID
 - Đã thanh toán nhưng xác nhận hàng bị `409` (hết hạn hoặc đã giải phóng) → hoàn tiền (bước bù kiểu Saga). Nhóm chọn cách này thay cho 2PC vì các dịch vụ độc lập, giao tiếp qua HTTP và không có bộ điều phối giao dịch chung.
 - Không giải phóng được giữ hàng cũng không sao, vì giữ hàng là soft-state và tự hết hạn theo TTL.
 
-## Ghi chú về tầng dữ liệu PostgreSQL (hiện trạng và hướng tách 3 container)
+## Lưu trữ dữ liệu
 
-Theo [đề tài](chu%20de/DeTai.md) và [kiến thức nền tảng](chu%20de/KienThucNenTang.md#kien-truc-ba-tang), hệ thống tách tầng xử lý nghiệp vụ stateless (nhân bản nhiều tiến trình) khỏi tầng dữ liệu để các bản sao của cùng một dịch vụ luôn thấy trạng thái nhất quán (lease đơn hàng trên `orders`, chống tính tiền lặp trên `payments` và `payment_ledger`), đồng thời không yêu cầu dựng cơ chế nhân bản CSDL phức tạp.
+Trong [cấu hình Compose](../docker-compose.yml), Order và Payment dùng chung một container
+PostgreSQL. Các bản sao Order dùng bảng `orders` để nhận quyền xử lý đơn. Các bản sao
+Payment dùng `payments` và `payment_ledger` để chống tính tiền lặp. Hai dịch vụ gọi nhau
+qua Gateway và mỗi dịch vụ chỉ truy cập bảng của mình.
 
-- **Hiện trạng trong `docker-compose.yml`:** Đang dùng **1 container `postgres`** chung cho Order và Payment để gọn nhẹ khi chạy toàn bộ hệ thống trên một máy. Về quyền sở hữu dữ liệu, Order chỉ truy cập bảng `orders` còn Payment chỉ truy cập `payments` và `payment_ledger`, không đọc/ghi chéo bảng của nhau và vẫn giao tiếp qua Gateway để giữ liên kết lỏng. Inventory và Pricing hiện dùng `FileStore` JSON trên volume `shared-data` (chỉ phù hợp khi các bản sao chạy trên cùng một máy).
-- **Ghi chú kiến trúc (3 PostgreSQL container):** Nếu áp dụng triệt để nguyên tắc **mỗi dịch vụ có CSDL riêng (Database-per-Service)** và bỏ giới hạn phụ thuộc volume cục bộ của `FileStore` khi chạy đa máy, hệ thống **cần dùng 3 container PostgreSQL độc lập**:
-  1. **PostgreSQL cho `order-service`**: tách hẳn khỏi Payment để lỗi/bảo trì DB không ảnh hưởng chéo giữa điều phối đơn và thanh toán.
-  2. **PostgreSQL cho `payment-service`**: cô lập hoàn toàn dữ liệu giao dịch và sổ cái (`payments`, `payment_ledger`).
-  3. **PostgreSQL cho khối `inventory-service` / `pricing-service`**: thay thế `FileStore` JSON trên `shared-data`, giúp các bản sao Inventory/Pricing chạy trên nhiều máy khác nhau vẫn đảm bảo giao dịch nguyên tử (giữ hàng theo TTL, cập nhật tồn kho và bảng giá).
+Inventory và Pricing dùng `FileStore` trên volume `shared-data` cho các bản sao chạy cùng máy.
 
 ## Biến môi trường
 
