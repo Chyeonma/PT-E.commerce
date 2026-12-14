@@ -20,7 +20,7 @@ public class FakeOrderClients implements OrderClients {
     }
 
     @Override
-    public ServiceResponse<Price> getPrice(String sku) throws InterruptedException {
+    public ServiceResponse<Price> getPrice(String orderId, String sku) throws InterruptedException {
         calls.add("price");
         if (priceResponse != null) {
             return priceResponse;

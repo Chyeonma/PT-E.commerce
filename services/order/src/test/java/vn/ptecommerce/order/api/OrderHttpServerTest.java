@@ -72,6 +72,7 @@ class OrderHttpServerTest {
         assertEquals(201, created.statusCode());
         var body = Json.MAPPER.readTree(created.body());
         assertEquals("COMPLETED", body.path("state").asText());
+        assertEquals(body.path("orderId").asText(), created.headers().firstValue("X-Order-Id").orElseThrow());
         assertEquals("java-order", created.headers().firstValue("X-Instance-Id").orElseThrow());
         for (String secret : new String[]{"tok_ok", "requestHash", "clientKey", "leaseToken"}) {
             assertFalse(created.body().contains(secret));

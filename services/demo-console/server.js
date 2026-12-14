@@ -7,6 +7,8 @@ const { sendJson, jsonHandler } = require('../../packages/service-kit');
 const { createEventHub } = require('./events');
 
 const assets = new Map([
+  ['/guide.js', 'text/javascript'], ['/lessons.mjs', 'text/javascript'],
+  ['/trace.js', 'text/javascript'],
   ['/index.html', 'text/html'], ['/styles.css', 'text/css'],
   ['/app.js', 'text/javascript'], ['/orders.js', 'text/javascript'], ['/ui.js', 'text/javascript'],
 ]);

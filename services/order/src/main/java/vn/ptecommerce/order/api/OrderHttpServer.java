@@ -113,6 +113,7 @@ public final class OrderHttpServer implements AutoCloseable {
             exchange.getResponseHeaders().set("Idempotent-Replayed", "true");
         }
 
+        exchange.getResponseHeaders().set("X-Order-Id", result.order().orderId);
         send(exchange, status, OrderResponse.from(result.order()));
     }
 

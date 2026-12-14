@@ -13,6 +13,14 @@ const { InventoryStore, createInventoryHandler } = require('../services/inventor
 
 const quiet = { log() {}, warn() {}, error() {} };
 
+test('inventory: missing order id gets a separate stable fallback on replay', async t => {
+  const store = new InventoryStore({ filePath: makeTempFile(t, 'stock.json') });
+  const request = { productId: 'P1', quantity: 1, idempotencyKey: 'private-key' };
+  const { reservation } = await store.reserve(request);
+  assert.ok(reservation.orderId && reservation.orderId !== request.idempotencyKey);
+  assert.strictEqual((await store.reserve(request)).reservation.orderId, reservation.orderId);
+});
+
 test('inventory cart: atomic reservation, replay/mismatch and confirm share stock with the single-product API', async (t) => {
   const filePath = makeTempFile(t, 'cart.json');
   const a = new InventoryStore({ filePath, seedStock: { P1: { totalStock: 2 }, P2: { totalStock: 1 } } });

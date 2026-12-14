@@ -22,11 +22,12 @@ function stockOf(products, sku) {
   return products?.find(p => p.productId === sku)?.onHand;
 }
 
-export function setupOrders(state, openTracking, changed) {
+export function setupOrders(state, openTracking, changed, showJourney) {
   let entries = [];
   try { entries = JSON.parse(sessionStorage.getItem(storageKey) || '[]'); } catch { /* Memory only. */ }
   let current = entries[0];
   let nextKey;
+  let demo;
   let catalog;
   const busy = new Set();
   const dirty = new Set();
@@ -97,39 +98,55 @@ export function setupOrders(state, openTracking, changed) {
     let amount = 0;
     for (const item of cart) amount += catalog.find(p => p.productId === item.sku)?.unitPrice * item.quantity;
     $('estimate').textContent = 'Tạm tính · ' + money(Number.isSafeInteger(amount) ? amount : null, catalog[0]?.currency);
+    const missing = cart.filter(i => i.quantity > state.stock?.find(p => p.productId === i.sku)?.available);
+    $('stock-check').textContent = missing.length ?
+      'Thiếu hàng cho ' + missing.map(i => i.sku).join(', ') + '. Bạn vẫn có thể gửi để xem Inventory xử lý.' :
+      'Giá và tồn kho có thể thay đổi. Order sẽ kiểm tra lại khi nhận đơn.';
+    $('stock-check').className = missing.length ? 'unknown' : '';
     $('invalid').hidden = distinct && cart.length > 0;
     $('invalid').textContent = !distinct ? 'Mỗi sản phẩm chỉ được chọn một lần.' : 'Chưa tải được bảng giá. Hãy thử lại.';
   }
 
-  function compose() {
-    if (!nextKey || !catalog.length) {
+  function compose(preset) {
+    if (preset || !nextKey || !catalog.length) {
+      demo = preset?.key;
       nextKey = crypto.randomUUID();
       $('key').textContent = nextKey;
       catalog = state.prices || [];
       $('items').replaceChildren();
       if (catalog.length) addLine();
       else estimate();
+      $('scenario').value = demo && demo !== 'shortage' ? demo : 'ok';
+      if (preset) {
+        $('items').querySelector('select').value = preset.sample.productId;
+        $('items').querySelector('input').value = preset.sample.quantity;
+        estimate();
+      }
     }
+    describeScenario();
     $('composer').showModal();
   }
 
-  $('new').onclick = $('client').onclick = compose;
+  $('new').onclick = $('client').onclick = () => compose();
   $('add').onclick = addLine;
-  $('items').oninput = estimate;
-  $('scenario').onchange = () => {
+  $('items').oninput = () => { if (demo === 'shortage') demo = null; estimate(); };
+  function describeScenario() {
     const hints = {
+      ok: 'Payment chấp nhận thẻ nếu đơn đến bước thanh toán. Đơn vẫn có thể thất bại nếu thiếu hàng hoặc hết hạn giữ hàng.',
+      declined: 'Nếu giữ được hàng, Payment sẽ từ chối thẻ. Hãy kiểm tra xem Inventory có nhả hàng sau đó không.',
       lost_response: 'Payment chỉ ngắt phản hồi khi chạy với ENABLE_FAULTS=1. Gateway có thể tự gửi lại.',
       lost_client: 'Console sẽ bỏ phản hồi đầu tiên của Order và trả lỗi 502 mô phỏng. Chọn “Gửi lại cùng khóa” để lấy kết quả.',
     };
     const hint = hints[$('scenario').value];
     $('fault').hidden = !hint;
     $('fault').textContent = hint || '';
-  };
+  }
+  $('scenario').onchange = () => { demo = null; describeScenario(); };
   $('create').onsubmit = event => {
     event.preventDefault();
     if (!nextKey || $('submit').disabled) return;
     const entry = { key: nextKey, customer: $('customer').value.trim(), items: items(),
-      scenario: $('scenario').value, calls: [] };
+      scenario: $('scenario').value, demo, calls: [] };
     nextKey = null;
     $('composer').close();
     entries.unshift(entry);
@@ -163,7 +180,8 @@ export function setupOrders(state, openTracking, changed) {
     });
     const { data, ...call } = result;
     const error = data.error === 'demo_response_lost' ? 'Mất phản hồi (mô phỏng)' : data.error;
-    Object.assign(attempt, call, { error: error === 'network_error' ? 'Mất phản hồi' : error });
+    Object.assign(attempt, call, { durationMs: Date.now() - attempt.at,
+      error: error === 'network_error' ? 'Mất phản hồi' : error });
     entry.rejected = result.status >= 400 && result.status < 500;
     if (result.ok && data.orderId) {
       entry.order = data;
@@ -244,6 +262,7 @@ export function setupOrders(state, openTracking, changed) {
   };
 
   function render() {
+    showJourney(current);
     const summary = $('summary');
     $('details').hidden = !current;
     $('orders').disabled = !current;
@@ -277,7 +296,7 @@ export function setupOrders(state, openTracking, changed) {
     if (current.stale) summary.append(el('p', 'Mất kết nối với Order. Đang hiển thị kết quả gần nhất.', 'warning'));
     if (order?.failureReason) summary.append(el('p', reasons[order.failureReason] || order.failureReason, 'bad'));
     const metrics = el('div', null, 'metrics');
-    for (const [name, value] of [['Lần gửi trong phiên', calls.length], ['Số lần thu tiền', ledger?.charges],
+    for (const [name, value] of [['Lượt gửi đơn từ tab này', calls.length], ['Số lần thu tiền', ledger?.charges],
       ['Số lần hoàn tiền', ledger?.refunds], ['Thanh toán', order?.payment.status]]) {
       const block = el('div');
       block.append(el('small', name), el('strong', value ?? '—'));
@@ -297,11 +316,13 @@ export function setupOrders(state, openTracking, changed) {
 
     $('requests').replaceChildren();
     if (key) $('requests').append(el('code', 'Khóa · ' + key));
-    if (calls.length) $('requests').append(table(['Giờ', 'Bản sao Order', 'HTTP', 'Kết quả'],
-      calls.map(c => [time(c.at), c.via, c.status, c.replay ? 'Trả đơn cũ' : c.ok ? 'Tiếp nhận' : c.error])));
+    if (calls.length) $('requests').append(table(['Giờ', 'Bản sao Order', 'HTTP', 'Thời gian', 'Kết quả'],
+      calls.map(c => [time(c.at), c.via, c.status, c.durationMs == null ? null : c.durationMs + ' ms',
+        c.replay ? 'Trả đơn cũ' : c.ok ? 'Tiếp nhận' : c.error])));
     else $('requests').append(el('p', 'Chưa có lần gửi nào trong phiên.'));
-    $('evidence').replaceChildren(table(['SKU', 'SL', 'Tồn trước', 'Tồn sau'],
-      (order?.items || current.items).map((i, n) => [i.sku, i.quantity, before?.[n], after?.[n]])));
+    $('evidence').replaceChildren(table(['SKU', 'SL', 'Giá đã chốt', 'Tồn trước', 'Tồn sau'],
+      (order?.items || current.items).map((i, n) => [i.sku, i.quantity, money(i.unitPrice, order?.currency),
+        before?.[n], after?.[n]])));
     if (ledger?.entries.length) {
       $('evidence').append(table(['Giao dịch', 'Loại', 'Số tiền'],
         ledger.entries.map(l => [l.paymentId, l.kind === 'charge' ? 'Thu' : 'Hoàn', money(l.amount, order.currency)])));
@@ -317,5 +338,14 @@ export function setupOrders(state, openTracking, changed) {
     return { label: label(last), shortId: last.order ? '…' + last.order.orderId.slice(-6) : '—', ledger: last.ledger };
   }
   const matches = id => Boolean(id && current?.order?.orderId === id);
-  return { recent, refresh, render, updateCatalog, matches };
+  const findDemo = key => entries.find(e => (e.demo || e.scenario) === key);
+  function review(key) {
+    const entry = findDemo(key);
+    if (!entry) return;
+    select(entry);
+    openTracking();
+    refresh(true);
+  }
+  return { recent, refresh, render, updateCatalog, matches, findDemo, review,
+    prepare: (key, sample) => compose({ key, sample }) };
 }

@@ -7,6 +7,12 @@ Trang tổng quan hiển thị các bản sao đăng ký, tuyến, giá và tồ
 gửi lại cùng khóa và xem lịch sử xử lý, các lần gửi và sổ cái của đơn đã chọn.
 Console nhận sự kiện trực tiếp qua SSE, có nút **Cập nhật** và tự đọc lại dữ liệu
 khi kết nối lại. Từ **Sự kiện dịch vụ**, bấm mã đơn để mở trang theo dõi.
+Trang theo dõi ghép các lượt gọi qua Gateway với sự kiện của từng đơn. Bảng dịch vụ
+lọc theo bản sao, mã đơn, mã yêu cầu và các lần lỗi hoặc thử lại. Console giữ tạm
+500 sự kiện gần nhất, bao gồm các thay đổi đăng ký Registry đã nhận được.
+Mục **Kịch bản demo** hướng dẫn năm tình huống từ đặt hàng bình thường đến mất
+phản hồi tại Client hoặc Payment. Phần giải thích từng bước lấy dữ liệu của đơn
+vừa chạy, các lượt gọi Gateway và sổ cái Payment.
 Điều khiển tiến trình, chỉnh sửa dữ liệu và lưu nhật ký lâu dài vẫn là đề xuất.
 
 ## Các tài liệu

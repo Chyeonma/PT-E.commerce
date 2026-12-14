@@ -25,6 +25,7 @@
     <strong class="brand"><svg class="icon"><use href="#icon-map"/></svg>SOA Demo</strong>
     <nav aria-label="Màn hình">
       <button id="home" aria-current="page">Tổng quan</button>
+      <button id="demo">Kịch bản demo</button>
       <button id="track">Theo dõi đơn <span id="count">0</span></button>
     </nav>
     <div class="connection"><span id="online" role="status">Đang kết nối</span>
@@ -55,6 +56,25 @@
       <div class="legend"><span>Điều phối qua Gateway</span><span>Đăng ký với Registry</span><small id="updated"></small></div>
     </section>
 
+    <section id="scenarios" hidden aria-label="Kịch bản demo">
+      <div class="panel" id="cases"></div>
+      <section class="panel" id="lesson">
+        <small id="lesson-tag"></small>
+        <h2 id="question"></h2>
+        <p id="context"></p>
+        <h3>Đơn mẫu</h3>
+        <div id="sample"></div>
+        <h3>Điều cần quan sát</h3>
+        <ol id="expect"></ol>
+        <p id="conditions"></p>
+        <div class="row">
+          <button class="primary" id="prepare">Xem trước đơn mẫu →</button>
+          <button id="review-last" hidden>Xem lần chạy gần nhất</button>
+        </div>
+        <p class="fine">Chỉ khi bạn bấm gửi, hệ thống mới tạo đơn và có thể trừ tồn kho demo. Payment mô phỏng thu tiền.</p>
+      </section>
+    </section>
+
     <section id="tracking" hidden aria-label="Theo dõi đơn hàng">
       <div class="row toolbar">
         <select id="orders" aria-label="Đơn trong phiên"></select>
@@ -62,6 +82,32 @@
       </div>
       <p id="search-error" role="alert" hidden></p>
       <div id="summary" class="panel" aria-live="polite"></div>
+      <section class="panel" id="explanation" hidden>
+        <div class="row"><small id="case-title"></small><button id="change-case">Chọn kịch bản khác</button></div>
+        <h2 id="finding"></h2>
+        <p id="proof"></p>
+        <div id="stages" aria-label="Các bước của đơn"></div>
+        <div id="walk">
+          <div class="row">
+            <strong id="stage-title"></strong>
+            <div class="turn"><button id="prev" aria-label="Bước trước">←</button><button id="next">Tiếp →</button></div>
+          </div>
+          <p id="explain-step"></p>
+          <div id="observations"></div>
+        </div>
+      </section>
+      <section class="panel" id="journey" hidden>
+        <div class="row">
+          <h2>Hành trình qua các dịch vụ</h2>
+          <select id="journey-filter" aria-label="Lọc hành trình">
+            <option value="">Tất cả các bước</option>
+            <option value="calls">Lượt gọi qua Gateway</option>
+            <option value="issues">Lỗi và thử lại</option>
+          </select>
+        </div>
+        <p id="journey-note"></p>
+        <div id="journey-list"></div>
+      </section>
       <div class="columns" id="details" hidden>
         <section class="panel"><h2>Lịch sử đơn hàng</h2><div id="history"></div></section>
         <section class="panel"><h2>Các lần gửi qua Gateway</h2><div id="requests"></div>
@@ -82,15 +128,15 @@
       <div class="row"><strong>Giỏ hàng</strong><button type="button" id="add">＋ Thêm sản phẩm</button></div>
       <div id="items"></div>
       <p id="estimate"></p>
-      <label>Thanh toán mô phỏng
+      <label>Tình huống mô phỏng
         <select id="scenario">
-          <option value="ok">Thanh toán thành công</option>
+          <option value="ok">Thẻ hợp lệ · Không gây lỗi</option>
           <option value="declined">Thẻ bị từ chối</option>
           <option value="lost_response">Mất phản hồi từ Payment</option>
           <option value="lost_client">Mất phản hồi tạo đơn tại Client</option>
         </select>
       </label>
-      <p id="fault" hidden></p>
+      <div class="preview"><p id="fault"></p><p id="stock-check"></p></div>
       <div class="key">Khóa chống lặp <code id="key"></code></div>
       <p id="invalid" role="alert" hidden></p>
       <button class="primary" id="submit">Gửi đơn qua Gateway</button>
@@ -98,7 +144,24 @@
   </dialog>
   <dialog id="inspect" aria-labelledby="service-title">
     <div class="row"><h2 id="service-title"></h2><button class="close" aria-label="Đóng">×</button></div>
+    <div class="row service-controls">
+      <div class="switches">
+        <button id="overview-tab">Tổng quan</button>
+        <button id="activity-tab">Hoạt động</button>
+        <button id="registry-tab">Đăng ký</button>
+      </div>
+      <select id="replica" aria-label="Lọc bản sao"></select>
+    </div>
     <div id="service-info"></div>
+    <section id="service-log" hidden>
+      <div class="row">
+        <input id="log-filter" type="search" placeholder="Mã đơn hoặc mã yêu cầu" aria-label="Tìm hoạt động">
+        <label><input type="checkbox" id="issues"> Lỗi và thử lại</label>
+      </div>
+      <p id="log-count"></p>
+      <div id="log-list"></div>
+      <button id="more" hidden>Xem thêm</button>
+    </section>
   </dialog>
 </body>
 </html>

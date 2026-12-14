@@ -9,7 +9,7 @@ public interface OrderClients extends AutoCloseable {
     record PaymentResult(String paymentId, String orderId, Long amount, String currency,
                          String status, String failureCode) {}
 
-    ServiceResponse<Price> getPrice(String sku) throws InterruptedException;
+    ServiceResponse<Price> getPrice(String orderId, String sku) throws InterruptedException;
     ServiceResponse<ReservationResult> reserve(Order order, double ttlSeconds) throws InterruptedException;
     ServiceResponse<ReservationResult> confirm(Order order) throws InterruptedException;
     ServiceResponse<ReservationResult> release(Order order) throws InterruptedException;

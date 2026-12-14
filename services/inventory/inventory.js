@@ -249,7 +249,7 @@ class InventoryStore {
       const id = reservationId || `rsv-${now.toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
       const record = {
         reservationId: id,
-        orderId: orderId || idempotencyKey || `ord-${id}`,
+        orderId: orderId || `ord-${id}`,
         productId,
         quantity: qty,
         status: 'RESERVED',
@@ -438,6 +438,13 @@ class InventoryStore {
   }
 }
 
+function reportReservation(type, instanceId, result) {
+  if (result.replayed) return;
+  const { orderId, idempotencyKey, reservationId } = result.reservation;
+  // Older reservations could use the idempotency key as a fallback order ID.
+  publish(type, { instanceId, reservationId, orderId: orderId === idempotencyKey ? undefined : orderId });
+}
+
 function createInventoryHandler({
   store = new InventoryStore(),
   instanceId = 'inventory-service-local',
@@ -486,7 +493,7 @@ function createInventoryHandler({
         const idempotencyKey = req.headers['idempotency-key'] || body.idempotencyKey || null;
         if (normalized[0] === 'reservations' && ('items' in body || !('productId' in body || 'sku' in body))) {
           const result = await store.reserveItems({ ...body, idempotencyKey });
-          if (!result.replayed) publish('inventory.reserved', { instanceId, orderId: result.reservation.orderId });
+          reportReservation('inventory.reserved', instanceId, result);
           return sendJson(res, result.replayed ? 200 : 201, {
             service: 'inventory-service', instanceId, ...result.reservation,
           }, result.replayed ? { 'idempotent-replayed': 'true' } : {});
@@ -499,7 +506,7 @@ function createInventoryHandler({
           reservationId: body.reservationId,
           idempotencyKey,
         });
-        if (!result.replayed) publish('inventory.reserved', { instanceId, orderId: result.reservation.orderId });
+        reportReservation('inventory.reserved', instanceId, result);
         logger.log(
           `[${instanceId}] ${result.replayed ? 'replayed' : 'reserved'} ${result.reservation.reservationId} (${result.reservation.productId} x${result.reservation.quantity}, ttl=${result.reservation.ttlSeconds}s)`
         );
@@ -537,7 +544,7 @@ function createInventoryHandler({
         const body = normalized.length === 1 ? await readJson(req) : {};
         const reservationId = normalized.length === 3 ? normalized[1] : body.reservationId;
         const result = await store.confirm(reservationId);
-        if (!result.replayed) publish('inventory.confirmed', { instanceId, orderId: result.reservation.orderId });
+        reportReservation('inventory.confirmed', instanceId, result);
         logger.log(`[${instanceId}] confirmed ${reservationId}`);
         return sendJson(res, 200, {
           service: 'inventory-service',
@@ -558,7 +565,7 @@ function createInventoryHandler({
         const body = req.method === 'POST' && normalized.length === 1 ? await readJson(req) : {};
         const reservationId = normalized.length >= 2 ? normalized[1] : body.reservationId;
         const result = await store.release(reservationId);
-        if (!result.replayed) publish('inventory.released', { instanceId, orderId: result.reservation.orderId });
+        reportReservation('inventory.released', instanceId, result);
         logger.log(`[${instanceId}] released ${reservationId}`);
         return sendJson(res, 200, {
           service: 'inventory-service',

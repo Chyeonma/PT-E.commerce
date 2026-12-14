@@ -102,7 +102,7 @@ class OrderOrchestratorTest {
         clients.priceResponse = FakeOrderClients.success(new OrderClients.Price(0L, "VND"));
         assertEquals("pricing_error", orchestrator.create(TestOrders.command(), null).order().failureReason);
         FakeOrderClients mixed = new FakeOrderClients() {
-            @Override public ServiceResponse<Price> getPrice(String sku) {
+            @Override public ServiceResponse<Price> getPrice(String orderId, String sku) {
                 String currency = sku.equals("P1") ? "VND" : "USD";
                 return success(new Price(10L, currency));
             }
@@ -138,7 +138,7 @@ class OrderOrchestratorTest {
         MemoryOrderStore timedStore = new MemoryOrderStore(clock);
         AtomicReference<OrderStore.ClaimedOrder> takeover = new AtomicReference<>();
         FakeOrderClients losing = new FakeOrderClients() {
-            @Override public ServiceResponse<Price> getPrice(String sku) {
+            @Override public ServiceResponse<Price> getPrice(String orderId, String sku) {
                 clock.advance(60001);
                 var claimed = timedStore.claimNext("same-instance", 60000, 0, Set.of());
                 takeover.set(claimed);
@@ -172,7 +172,7 @@ class OrderOrchestratorTest {
         }
         var firstStep = new java.util.concurrent.atomic.AtomicBoolean(true);
         FakeOrderClients checking = new FakeOrderClients() {
-            @Override public ServiceResponse<Price> getPrice(String sku) {
+            @Override public ServiceResponse<Price> getPrice(String orderId, String sku) {
                 if (firstStep.getAndSet(false)) {
                     var other = store.claimNext("another-worker", 60000, 0, Set.of());
                     assertNotNull(other, "The next order must remain available until it is processed");

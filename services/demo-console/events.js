@@ -16,17 +16,21 @@ const types = new Set([
 function project(input) {
   if (!types.has(input.type)) return null;
   const event = { type: input.type, at: Date.now() };
-  for (const key of ['service', 'instanceId', 'orderId', 'sku', 'method']) {
+  for (const key of ['service', 'instanceId', 'sku', 'method', 'operation', 'requestId', 'callId', 'error', 'reservationId']) {
     const value = input[key];
     if (typeof value === 'string' && value.length <= 160) event[key] = value;
   }
-  if (Number.isInteger(input.status)) event.status = input.status;
-  if (Number.isInteger(input.count)) event.count = input.count;
+  if (typeof input.orderId === 'string' && /^[\w-]{1,160}$/.test(input.orderId)) event.orderId = input.orderId;
+  for (const key of ['status', 'count', 'attempt', 'durationMs', 'startedAt']) {
+    if (Number.isSafeInteger(input[key]) && input[key] >= 0) event[key] = input[key];
+  }
+  if (input.replayed === true) event.replayed = true;
   return event;
 }
 
 function createEventHub() {
   const subscribers = new Set();
+  const history = [];
   let sequence = 0;
   let keepAlive;
 
@@ -44,6 +48,8 @@ function createEventHub() {
       'Cache-Control': 'no-cache, no-transform',
     });
     res.write('retry: 2000\n\n');
+    // Replace the tab's recent history on each connection. Do not re-trigger live updates.
+    if (history.length) res.write(`event: history\ndata: ${JSON.stringify(history)}\n\n`);
     subscribers.add(res);
     if (subscribers.size === 1) {
       keepAlive = setInterval(() => broadcast(': keep-alive\n\n'), 15000);
@@ -61,7 +67,10 @@ function createEventHub() {
     }
     const event = project(await readJson(req));
     if (!event) return sendJson(res, 400, { error: 'invalid_event' });
-    broadcast(`id: ${++sequence}\ndata: ${JSON.stringify(event)}\n\n`);
+    event.id = ++sequence;
+    history.push(event);
+    if (history.length > 500) history.shift();
+    broadcast(`id: ${event.id}\ndata: ${JSON.stringify(event)}\n\n`);
     res.writeHead(204).end();
   }
 

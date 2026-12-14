@@ -32,9 +32,9 @@ public final class GatewayOrderClients implements OrderClients {
     }
 
     @Override
-    public ServiceResponse<Price> getPrice(String sku) throws InterruptedException {
+    public ServiceResponse<Price> getPrice(String orderId, String sku) throws InterruptedException {
         String path = "/pricing/prices/" + encode(sku);
-        return request("GET", path, null, null, Price.class);
+        return request(orderId, "GET", path, null, null, Price.class);
     }
 
     @Override
@@ -44,40 +44,42 @@ public final class GatewayOrderClients implements OrderClients {
             items.add(new ReservationItem(item.sku(), item.quantity()));
         }
         ReserveRequest body = new ReserveRequest(order.orderId, items, ttlSeconds);
-        return request("POST", "/inventory/reservations", body, order.orderId + ":reserve", ReservationResult.class);
+        return request(order.orderId, "POST", "/inventory/reservations", body, order.orderId + ":reserve", ReservationResult.class);
     }
 
     @Override
     public ServiceResponse<ReservationResult> confirm(Order order) throws InterruptedException {
         String path = reservationPath(order) + "/confirm";
         OrderReference body = new OrderReference(order.orderId);
-        return request("POST", path, body, order.orderId + ":confirm", ReservationResult.class);
+        return request(order.orderId, "POST", path, body, order.orderId + ":confirm", ReservationResult.class);
     }
 
     @Override
     public ServiceResponse<ReservationResult> release(Order order) throws InterruptedException {
         String path = reservationPath(order) + "/release";
         OrderReference body = new OrderReference(order.orderId);
-        return request("POST", path, body, order.orderId + ":release", ReservationResult.class);
+        return request(order.orderId, "POST", path, body, order.orderId + ":release", ReservationResult.class);
     }
 
     @Override
     public ServiceResponse<PaymentResult> charge(Order order) throws InterruptedException {
         ChargeRequest body = new ChargeRequest(order.orderId, order.totalAmount, order.currency,
                 order.payment.method(), order.reservation.expiresAt());
-        return request("POST", "/payments", body, order.orderId + ":pay", PaymentResult.class);
+        return request(order.orderId, "POST", "/payments", body, order.orderId + ":pay", PaymentResult.class);
     }
 
     @Override
     public ServiceResponse<PaymentResult> refund(Order order) throws InterruptedException {
         String path = "/payments/" + encode(order.payment.paymentId()) + "/refund";
-        return request("POST", path, null, order.orderId + ":refund", PaymentResult.class);
+        return request(order.orderId, "POST", path, null, order.orderId + ":refund", PaymentResult.class);
     }
 
-    private <T> ServiceResponse<T> request(String method, String path, Object body, String key,
+    private <T> ServiceResponse<T> request(String orderId, String method, String path,
+                                          Object body, String key,
                                           Class<T> responseType) throws InterruptedException {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path));
         builder.timeout(timeout);
+        builder.header("X-Order-Id", orderId);
         if (key != null) {
             builder.header("Idempotency-Key", key);
         }

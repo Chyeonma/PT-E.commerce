@@ -1,5 +1,7 @@
 import { $, api, el, money, table, time } from './ui.js';
+import { setupTrace, labels } from './trace.js';
 import { setupOrders } from './orders.js';
+import { setupGuide } from './guide.js';
 
 const names = {
   gateway: 'Gateway', registry: 'Registry', order: 'Order',
@@ -16,7 +18,6 @@ const lastEvent = {};
 const failed = new Set();
 const fields = { gateway: 'Gateway', registry: 'Registry', routes: 'định tuyến', prices: 'bảng giá', stock: 'tồn kho' };
 let selectedService;
-let tracking = false;
 
 for (const [id, name] of Object.entries(names)) {
   const node = el('button', null, 'node');
@@ -30,11 +31,7 @@ for (const [id, name] of Object.entries(names)) {
     </span>
     <span class="feed" id="${id}-feed"></span>
     <svg class="icon expand" aria-hidden="true"><use href="#icon-arrow"/></svg>`;
-  node.onclick = () => {
-    selectedService = id;
-    inspect();
-    $('inspect').showModal();
-  };
+  node.onclick = () => openService(id);
   (backends.includes(id) ? $('topology') : $('edge')).append(node);
 }
 
@@ -83,9 +80,30 @@ function renderOverview() {
   feed('payment', recent?.ledger ? [['Đơn gần nhất', recent.shortId], ['Thu tiền', recent.ledger.charges + ' lần'],
     ['Hoàn tiền', recent.ledger.refunds + ' lần']] : recent ? [['Chưa đọc được sổ cái', '']] :
     lastEvent.payment ?? [['Chưa có giao dịch trong phiên', '']]);
-  if (!tracking) $('subtitle').textContent = '6 dịch vụ' + (registry ? '  ·  ' + total + ' bản sao nghiệp vụ đã đăng ký' : '');
-  if ($('inspect').open) inspect();
+  if (!$('overview').hidden) $('subtitle').textContent = '6 dịch vụ' + (registry ? '  ·  ' + total + ' bản sao nghiệp vụ đã đăng ký' : '');
+  if (!$('scenarios').hidden) renderGuide();
+  if ($('inspect').open) { trace.refreshReplicas(); inspect(); }
   draw();
+}
+
+function openService(id, replica, orderId) {
+  selectedService = id;
+  trace.selectService(id, replica, orderId);
+  inspect();
+  $('inspect').showModal();
+  $('inspect').scrollTop = 0;
+}
+
+function openOrder(orderId) {
+  $('inspect').close();
+  showPage(true);
+  $('query').value = orderId;
+  $('search').requestSubmit();
+  $('summary').scrollIntoView({ block: 'nearest' });
+}
+
+function serviceInstances(id) {
+  return id === 'registry' ? Object.values(state.registry ?? {}).flat() : instances(id);
 }
 
 function inspect() {
@@ -99,12 +117,14 @@ function inspect() {
     else info.append(el('p', 'Không đọc được danh sách tuyến.'));
     return;
   }
-  const replicas = id === 'registry' ? Object.values(state.registry ?? {}).flat() : instances(id);
+  const selected = $('replica').value;
+  const replicas = serviceInstances(id).filter(r => !selected || r.instanceId === selected);
+  if (selected && !replicas.length) info.append(el('p', 'Bản sao này không có trong lần đọc Registry gần nhất.', 'unknown'));
   if (replicas.length) info.append(table(['Bản sao', 'Địa chỉ', 'Heartbeat', 'TTL'],
     replicas.map(r => [r.instanceId, r.endpoint, time(r.lastHeartbeat), r.ttlSeconds + ' s'])));
-  if (id === 'inventory' && state.stock) info.append(table(['SKU', 'Tên sản phẩm', 'Tồn', 'Đang giữ', 'Khả dụng'],
+  if (id === 'inventory' && state.stock) info.append(el('h2', 'Tồn kho dùng chung'), table(['SKU', 'Tên sản phẩm', 'Tồn', 'Đang giữ', 'Khả dụng'],
     state.stock.map(p => [p.sku, p.name, p.onHand, p.reserved, p.available])));
-  if (id === 'pricing' && state.prices) info.append(table(['SKU', 'Tên sản phẩm', 'Đơn giá'],
+  if (id === 'pricing' && state.prices) info.append(el('h2', 'Bảng giá dùng chung'), table(['SKU', 'Tên sản phẩm', 'Đơn giá'],
     state.prices.map(p => [p.productId, p.name, money(p.unitPrice, p.currency)])));
   if (id === 'order' || id === 'payment') {
     const open = el('button', 'Theo dõi đơn và sổ cái →');
@@ -113,14 +133,17 @@ function inspect() {
   }
 }
 
-function showPage(track) {
-  tracking = track;
-  $('overview').hidden = track;
+function showPage(track, demo = false) {
+  $('overview').hidden = track || demo;
+  $('scenarios').hidden = !demo;
+  $('new').hidden = demo;
   $('tracking').hidden = !track;
-  $('title').textContent = track ? 'Theo dõi đơn hàng' : 'Tổng quan hệ thống';
-  $('subtitle').textContent = track ? 'Lịch sử xử lý và kết quả từng lần gửi' : '';
-  (track ? $('track') : $('home')).setAttribute('aria-current', 'page');
-  (track ? $('home') : $('track')).removeAttribute('aria-current');
+  $('title').textContent = demo ? 'Kịch bản demo' : track ? 'Theo dõi đơn hàng' : 'Tổng quan hệ thống';
+  $('subtitle').textContent = demo ? 'Chọn một tình huống, gửi đơn rồi đối chiếu với dữ liệu thực tế.' :
+    track ? 'Lịch sử xử lý và kết quả từng lần gửi' : '';
+  for (const id of ['track', 'home', 'demo']) $(id).removeAttribute('aria-current');
+  $(demo ? 'demo' : track ? 'track' : 'home').setAttribute('aria-current', 'page');
+  window.scrollTo(0, 0);
   if (track) orders.render();
   else renderOverview();
 }
@@ -128,7 +151,10 @@ function showPage(track) {
 for (const close of document.querySelectorAll('.close')) close.onclick = () => close.closest('dialog').close();
 $('home').onclick = () => showPage(false);
 $('track').onclick = () => showPage(true);
-const orders = setupOrders(state, () => showPage(true), renderOverview);
+$('demo').onclick = $('change-case').onclick = () => showPage(false, true);
+const trace = setupTrace({ names, openService, openOrder, instances: serviceInstances, inspect });
+const orders = setupOrders(state, () => showPage(true), renderOverview, trace.showJourney);
+const renderGuide = setupGuide(state, orders);
 
 const sources = {
   gateway: ['/health', data => data.status === 'ok'],
@@ -180,30 +206,16 @@ async function flush() {
   }
 }
 
-const labels = {
-  registered: 'Đã đăng ký', deregistered: 'Đã hủy đăng ký', expired: 'Hết hạn',
-  started: 'Đã khởi động', routing: 'Đang chuyển', routed: 'Đã chuyển', failed: 'Thất bại',
-  updated: 'Đã cập nhật', released: 'Đã nhả hàng', confirmed: 'Đã xác nhận hàng',
-  reserved: 'Đã giữ hàng', succeeded: 'Đã thu tiền', refunded: 'Đã hoàn tiền',
-  created: 'Đã nhận đơn', priced: 'Đã chốt giá', payment_pending: 'Chờ thanh toán',
-  paid: 'Đã thanh toán', completed: 'Đã hoàn tất', refund_pending: 'Chờ hoàn tiền',
-};
-
-function onEvent(event) {
+function onEvent(event, historical = false) {
   const [service, action] = event.type.split('.');
   const description = [labels[action], event.method, event.service, event.status, event.sku, event.count]
     .filter(Boolean).join(' · ');
   const item = el('li');
   const at = time(event.at) + '.' + String(event.at % 1000).padStart(3, '0');
   const detail = el('span', description);
-  if (event.orderId) {
+  if (/^ord_[\w-]+$/.test(event.orderId)) {
     const link = el('button', event.orderId, 'event-order');
-    link.onclick = () => {
-      showPage(true);
-      $('query').value = event.orderId;
-      $('search').requestSubmit();
-      $('summary').scrollIntoView({ block: 'nearest' });
-    };
+    link.onclick = () => openOrder(event.orderId);
     detail.append(' · ', link);
   }
   item.append(el('time', at), el('strong', names[service]), detail,
@@ -212,6 +224,8 @@ function onEvent(event) {
   log.prepend(item);
   if (log.childElementCount > 100) log.lastElementChild.remove();
   $('latest').textContent = [time(event.at), names[service], detail.textContent].join(' · ');
+  if (historical) return;
+  trace.update([event]);
   const node = $(service);
   node.classList.add('active');
   node.onanimationend = () => node.classList.remove('active');
@@ -256,9 +270,17 @@ function connect() {
     disconnectedTimer = null;
     $('disconnected').hidden = true;
     connection('Trực tiếp', 'good');
+    trace.update([], true);
+    $('events').replaceChildren();
+    $('latest').textContent = 'Chưa có sự kiện';
     // Subscribe first, then read current state, including changes missed offline.
     requestUpdate(all, true);
   };
+  stream.addEventListener('history', message => {
+    const history = JSON.parse(message.data);
+    trace.update(history, true);
+    for (const event of history.slice(-100)) onEvent(event, true);
+  });
   stream.onmessage = message => onEvent(JSON.parse(message.data));
   stream.onerror = disconnected;
 }
@@ -271,13 +293,17 @@ window.addEventListener('online', connect);
 window.addEventListener('pagehide', () => stream.close());
 window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
 connect();
+// Read-only entry points for presenting an existing run or opening the picker.
+const requestedOrder = new URLSearchParams(location.search).get('order');
+if (/^ord_[\w-]+$/.test(requestedOrder)) openOrder(requestedOrder);
+else if (location.hash === '#demo') showPage(false, true);
 
 // Route lines exclusively through the gap between the two columns.
 function draw() {
   const board = $('topology').getBoundingClientRect();
   const layer = $('paths');
   layer.replaceChildren();
-  if (tracking || window.innerWidth <= 760) return;
+  if ($('overview').hidden || window.innerWidth <= 760) return;
   function box(id) {
     const r = $(id).getBoundingClientRect();
     return { x: r.left - board.left, y: r.top - board.top, right: r.right - board.left,
