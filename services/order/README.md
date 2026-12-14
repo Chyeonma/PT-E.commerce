@@ -38,7 +38,7 @@ dữ liệu đã lưu. Các lời gọi nghiệp vụ chạy tuần tự; HTTP v
 
 ## API và dữ liệu cũ
 
-- `POST /orders`: tạo đơn, hỗ trợ `Idempotency-Key`.
+- `POST /orders` bắt buộc có `Idempotency-Key`. Dùng một khóa riêng cho mỗi lần đặt hàng và giữ nguyên khóa khi gửi lại. Thiếu khóa hoặc khóa trống sẽ trả về `400 idempotency_key_required`.
 - `GET /orders/:orderId`: xem trạng thái đơn.
 - `GET /health`: kiểm tra dịch vụ.
 

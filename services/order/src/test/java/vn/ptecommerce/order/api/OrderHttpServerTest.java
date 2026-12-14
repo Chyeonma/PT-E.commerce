@@ -56,6 +56,17 @@ class OrderHttpServerTest {
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    @Test void missingOrBlankKeyRejectsOrderBeforeCallingOtherServices() throws Exception {
+        for (String key : new String[]{null, "", "   "}) {
+            var response = send("/orders", BODY, key);
+            assertEquals(400, response.statusCode());
+            var error = Json.MAPPER.readTree(response.body());
+            assertEquals("idempotency_key_required", error.path("error").asText());
+            assertEquals("request-test", error.path("requestId").asText());
+        }
+        assertTrue(clients.calls.isEmpty());
+    }
+
     @Test void createReplayMismatchQueriesAndSecretRedaction() throws Exception {
         var created = send("/orders", BODY, "key");
         assertEquals(201, created.statusCode());

@@ -74,7 +74,7 @@ curl -s -X POST "$GW/orders" -H 'content-type: application/json' -H "Idempotency
 
 echo
 echo "== 4. Đơn có thanh toán mất phản hồi -> gateway tự gửi lại sang bản sao khác (có Idempotency-Key)"
-curl -s -X POST "$GW/orders" -H 'content-type: application/json' \
+curl -s -X POST "$GW/orders" -H 'content-type: application/json' -H "Idempotency-Key: client-$RUN-lost" \
   -d '{"customerId":"c1","items":[{"sku":"P2","quantity":1}],"payment":{"token":"tok_lost_response"}}' \
   > "$demo_tmp/order"
 jq -c '{orderId, state}' "$demo_tmp/order"
@@ -83,10 +83,10 @@ echo "   sổ cái: charges = $(charges "$(jq -r .orderId "$demo_tmp/order")")"
 echo
 echo "== 5. Các nhánh lỗi"
 echo "-- Hết hàng (P_LAST mặc định chỉ có 1):"
-curl -s -X POST "$GW/orders" -H 'content-type: application/json' \
+curl -s -X POST "$GW/orders" -H 'content-type: application/json' -H "Idempotency-Key: client-$RUN-stock" \
   -d '{"customerId":"c1","items":[{"sku":"P_LAST","quantity":2}],"payment":{"token":"tok_ok"}}' | jq -c '{state, failureReason}'
 echo "-- Thẻ bị từ chối (giữ hàng được giải phóng):"
-curl -s -X POST "$GW/orders" -H 'content-type: application/json' \
+curl -s -X POST "$GW/orders" -H 'content-type: application/json' -H "Idempotency-Key: client-$RUN-declined" \
   -d '{"customerId":"c1","items":[{"sku":"P1","quantity":1}],"payment":{"token":"tok_declined"}}' | jq -c '{state, failureReason}'
 curl -s "$GW/inventory/stock/P1" | jq -c .
 

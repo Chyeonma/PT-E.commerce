@@ -139,6 +139,10 @@ Payment dùng HTTP server của JDK, Jackson cho JSON và PostgreSQL JDBC. API, 
 
 ## Chống tính tiền hai lần (Mục 2.2.1, 10.6.2)
 
+Client phải gửi `Idempotency-Key` khi gọi `POST /orders`. Order từ chối khóa thiếu hoặc trống
+bằng `400 idempotency_key_required` trước khi tạo đơn. Nếu mất phản hồi, client gửi lại cùng khóa
+và cùng nội dung để nhận lại đơn cũ, kể cả khi Gateway chuyển sang bản sao Order khác.
+
 1. Order gửi `POST /payments` với `Idempotency-Key: <orderId>:pay`. Khóa này suy ra từ đơn hàng, nên mọi lần gửi lại đều giống nhau.
 2. Payment `INSERT ... ON CONFLICT (idempotency_key) DO NOTHING`. Chỉ **một** bản sao giành được khóa, vì ràng buộc UNIQUE nằm trong CSDL dùng chung, không nằm trong RAM của từng tiến trình.
 3. Bản sao giành được khóa gọi cổng thanh toán (giả lập), rồi trong **một transaction** ghi sổ cái `charge` và đổi trạng thái `SUCCEEDED`/`FAILED`. Sổ cái có `UNIQUE(payment_id, kind)`, nên dù hai bản sao cùng hoàn tất thì vẫn chỉ có một dòng `charge`.
