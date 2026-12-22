@@ -22,7 +22,7 @@ server.listen(PORT, async () => {
     instanceId: INSTANCE_ID,
     port: PORT,
     ttlSeconds: Number(process.env.REGISTRY_TTL_SECONDS || 10),
-    metadata: { role: 'pricing', stateless: true },
+    // metadata: { role: 'pricing', stateless: true },
   });
   await client.start();
 });

@@ -39,11 +39,11 @@ Kiểm thử riêng: `node --test tests/registry-gateway.test.js` (8 test: đăn
 
 ## Service Registry — API
 
-Mỗi bản ghi gồm: `serviceName`, `instanceId` (mã bản sao), `endpoint`, `metadata`, `ttlSeconds`, `registeredAt`, `lastHeartbeat`, `expiresAt`.
+Mỗi bản ghi gồm: `serviceName`, `instanceId` (mã bản sao), `endpoint`, `ttlSeconds`, `registeredAt`, `lastHeartbeat`, `expiresAt`.
 
 | Method | Đường dẫn | Ý nghĩa |
 |---|---|---|
-| `POST` | `/services/register` | Đăng ký (hoặc đăng ký lại). Body: `{ serviceName, instanceId?, host, port }` hoặc `{ serviceName, endpoint }`, tùy chọn `ttlSeconds` (mặc định 10, tối đa 300), `metadata`. Trả `201` kèm bản ghi. |
+| `POST` | `/services/register` | Đăng ký (hoặc đăng ký lại). Body: `{ serviceName, instanceId?, host, port }` hoặc `{ serviceName, endpoint }`, tùy chọn `ttlSeconds` (mặc định 10, tối đa 300). Trả `201` kèm bản ghi. |
 | `PUT` | `/services/:name/instances/:id/heartbeat` | Gia hạn TTL. `404` nếu registry không còn bản ghi, khi đó client đăng ký lại. |
 | `DELETE` | `/services/:name/instances/:id` | Hủy đăng ký khi tắt. |
 | `GET` | `/services/:name` | Danh sách endpoint còn sống: `{ serviceName, instances: [...] }`. |

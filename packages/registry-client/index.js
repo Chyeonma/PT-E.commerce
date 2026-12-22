@@ -47,7 +47,7 @@ class RegistryClient {
     this.ttlSeconds = Number(opts.ttlSeconds || 10);
     // Gửi heartbeat ở 1/3 TTL để chịu được mất 1-2 nhịp.
     this.heartbeatMs = Number(opts.heartbeatMs || Math.max(1000, (this.ttlSeconds * 1000) / 3));
-    this.metadata = opts.metadata || {};
+    // this.metadata = opts.metadata || {}; // Tắt: đề không yêu cầu metadata.
     this.logger = opts.logger || console;
     this.handleSignals = opts.handleSignals !== false;
 
@@ -79,7 +79,7 @@ class RegistryClient {
       host: this.host,
       port: this.port,
       ttlSeconds: this.ttlSeconds,
-      metadata: this.metadata,
+      // metadata: this.metadata,
     });
     if (status >= 300) throw new Error(`register failed: HTTP ${status} ${JSON.stringify(data)}`);
     this.logger.log(`[registry-client] registered ${this.instanceId} -> ${this.endpoint}`);

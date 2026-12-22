@@ -6,7 +6,7 @@ const { publish } = require('../../packages/service-kit/demo-events');
  * Service Registry (UDDI-Lite) — danh bạ dịch vụ lưu trong bộ nhớ.
  *
  * Mỗi bản ghi (instance) gồm: serviceName, instanceId, endpoint (http://host:port),
- * metadata, registeredAt, lastHeartbeat, expiresAt.
+ * registeredAt, lastHeartbeat, expiresAt.
  *
  * Chính sách soft-state: instance phải gửi heartbeat trước khi hết TTL,
  * nếu không sẽ tự bị loại khỏi danh bạ (sweeper chạy mỗi giây).
@@ -25,7 +25,7 @@ class Registry {
     this.logger = logger;
   }
 
-  register({ serviceName, instanceId, host, port, endpoint, ttlSeconds, metadata }) {
+  register({ serviceName, instanceId, host, port, endpoint, ttlSeconds /*, metadata */ }) {
     if (!serviceName || typeof serviceName !== 'string') throw badRequest('serviceName is required');
     if (!endpoint) {
       if (!host || !port) throw badRequest('endpoint or host+port is required');
@@ -44,7 +44,7 @@ class Registry {
       serviceName,
       instanceId,
       endpoint: endpoint.replace(/\/+$/, ''),
-      metadata: metadata || {},
+      // metadata: metadata || {}, // Tắt: đề không yêu cầu metadata.
       ttlSeconds: ttl,
       registeredAt: existing ? existing.registeredAt : now,
       lastHeartbeat: now,
@@ -116,7 +116,7 @@ function view(inst) {
     serviceName: inst.serviceName,
     instanceId: inst.instanceId,
     endpoint: inst.endpoint,
-    metadata: inst.metadata,
+    // metadata: inst.metadata,
     ttlSeconds: inst.ttlSeconds,
     registeredAt: new Date(inst.registeredAt).toISOString(),
     lastHeartbeat: new Date(inst.lastHeartbeat).toISOString(),
