@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: order-service
+  threads:
+    virtual:
+      enabled: true
+  web:
+    resources:
+      add-mappings: false
+
+server:
+  port: ${PORT:3000}
+
+registry:
+  instance-id: ${INSTANCE_ID:}
+  url: ${REGISTRY_URL:}
+  host: ${ADVERTISE_HOST:}
+  ttl-seconds: ${REGISTRY_TTL_SECONDS:10}
+
+gateway:
+  url: ${GATEWAY_URL:http://localhost:8080}
+  timeout-ms: ${DOWNSTREAM_TIMEOUT_MS:5000}
+
+order:
+  lease-ms: ${ORDER_LEASE_MS:15000}
+  reservation-ttl-seconds: ${RESERVATION_TTL_SECONDS:30}
+  payment-safety-margin-ms: ${PAYMENT_SAFETY_MARGIN_MS:1000}
+  attempts: ${DOWNSTREAM_ATTEMPTS:3}
+  retry-delay-ms: ${RETRY_DELAY_MS:200}
+  reconcile-interval-ms: ${RECONCILE_INTERVAL_MS:5000}
+  reconcile-min-age-ms: ${RECONCILE_MIN_AGE_MS:3000}

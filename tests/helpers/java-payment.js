@@ -2,7 +2,7 @@
 
 const { spawn } = require('node:child_process');
 const { existsSync } = require('node:fs');
-const { delimiter, resolve } = require('node:path');
+const { resolve } = require('node:path');
 const { createInterface } = require('node:readline');
 
 // Only test plumbing remains JavaScript: Payment itself runs in a JVM.
@@ -14,7 +14,8 @@ async function startJavaPayment(t, options = {}) {
     throw new Error('Build Java Payment first: cd services/payment && ./mvnw package');
   }
   const child = spawn(process.env.JAVA || 'java', [
-    '-cp', [jar, classes].join(delimiter), 'vn.ptecommerce.payment.api.PaymentTestHost',
+    '-Dloader.path=' + classes, '-Dloader.main=vn.ptecommerce.payment.api.PaymentTestHost',
+    '-cp', jar, 'org.springframework.boot.loader.launch.PropertiesLauncher',
   ], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
   let stderr = '';
   let closed = false;

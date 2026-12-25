@@ -30,10 +30,12 @@ function listen(server) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 }
 
-async function setup(t, { paymentReplicas = 2, payment = {}, order = {} } = {}) {
+async function setup(t, { paymentReplicas = 2, payment = {}, order = {}, Inventory = InventoryStore } = {}) {
   const closers = [];
+  const registrations = [];
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-order-integration-'));
   t.after(async () => {
+    await Promise.all(registrations.map((client) => client.stop()));
     await Promise.all(closers.map((close) => close()));
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
@@ -43,43 +45,40 @@ async function setup(t, { paymentReplicas = 2, payment = {}, order = {} } = {}) 
   const registryUrl = `http://127.0.0.1:${await listen(registryServer)}`;
   closers.push(closeServer(registryServer));
 
-  async function register(serviceName, instanceId, server) {
-    const port = await listen(server);
-    closers.push(closeServer(server));
-    const c = new RegistryClient({
+  // Hai JVM có thể khởi động lâu hơn TTL. Duy trì heartbeat đến khi bài kiểm thử kết thúc.
+  async function register(serviceName, instanceId, port) {
+    const client = new RegistryClient({
       registryUrl, serviceName, instanceId, host: '127.0.0.1', port, handleSignals: false, logger: quiet,
     });
-    await c.register();
-    return c;
+    await client.start();
+    registrations.push(client);
+  }
+
+  async function startReplica(serviceName, instanceId, server) {
+    const port = await listen(server);
+    closers.push(closeServer(server));
+    await register(serviceName, instanceId, port);
   }
 
   // Real Inventory/Pricing replicas share files, just as they share a volume in Compose.
   let inventoryStore;
   for (let i = 1; i <= 2; i++) {
-    const inventory = new InventoryStore({
+    const inventory = new Inventory({
       filePath: path.join(dataDir, 'inventory.json'),
       seedStock: { P1: { totalStock: 10 }, P2: { totalStock: 5 }, P3: { totalStock: 1 } },
     });
     inventoryStore ||= inventory;
-    await register('inventory-service', `inventory-${i}`, createInventoryServer({ store: inventory, logger: quiet }));
+    await startReplica('inventory-service', `inventory-${i}`, createInventoryServer({ store: inventory, logger: quiet }));
     const pricing = new PricingStore({
       filePath: path.join(dataDir, 'pricing.json'),
       seedProducts: { P1: { unitPrice: 150000 }, P2: { unitPrice: 50000 }, P3: { unitPrice: 990000 } },
     });
-    await register('pricing-service', `pricing-${i}`, createPricingServer({ store: pricing, logger: quiet }));
+    await startReplica('pricing-service', `pricing-${i}`, createPricingServer({ store: pricing, logger: quiet }));
   }
 
   // HTTP Payment thật bằng Java; các server test dùng chung kho bộ nhớ trong một JVM.
   const paymentStore = await startJavaPayment(t, payment);
-  const addPayment = async (id) => {
-    const port = await paymentStore.addServer(id);
-    const client = new RegistryClient({
-      registryUrl, serviceName: 'payment-service', instanceId: id, host: '127.0.0.1', port,
-      handleSignals: false, logger: quiet,
-    });
-    await client.register();
-    return client;
-  };
+  const addPayment = async (id) => register('payment-service', id, await paymentStore.addServer(id));
   for (let i = 1; i <= paymentReplicas; i++) await addPayment(`pay-${i}`);
 
   const gateway = createGatewayServer({
@@ -91,12 +90,7 @@ async function setup(t, { paymentReplicas = 2, payment = {}, order = {} } = {}) 
   const orderHost = await startJavaOrder(t, { gatewayUrl: gwUrl, ...order });
   for (let index = 1; index <= 2; index++) {
     const instanceId = `order-${index}`;
-    const port = await orderHost.addServer(instanceId);
-    const registration = new RegistryClient({
-      registryUrl, serviceName: 'order-service', instanceId, host: '127.0.0.1', port,
-      handleSignals: false, logger: quiet,
-    });
-    await registration.register();
+    await register('order-service', instanceId, await orderHost.addServer(instanceId));
   }
   const reconciler = { runOnce: () => orderHost.reconcileOnce() };
   return { gwUrl, registryUrl, paymentStore, reconciler, inventoryStore, addPayment };
@@ -350,12 +344,18 @@ test('order: giữ hàng hết hạn trước khi thanh toán -> FAILED, không 
 });
 
 test('order: đã thanh toán nhưng giữ hàng hết hạn khi xác nhận -> hoàn tiền (REFUNDED)', async (t) => {
-  const { gwUrl, paymentStore, inventoryStore } = await setup(t, {
-    payment: { processingDelayMs: 600 },
-    order: { reservationTtlSeconds: 0.3, paymentSafetyMarginMs: 0 },
-  });
+  // Chỉ đưa đồng hồ kho tới hạn khi Order đã trả tiền và gọi xác nhận.
+  class ExpiringInventory extends InventoryStore {
+    async confirm(id) {
+      const { expiresAt } = await this.getReservation(id);
+      this.now = () => Date.parse(expiresAt);
+      return super.confirm(id);
+    }
+  }
+  const { gwUrl, paymentStore, inventoryStore } = await setup(t, { Inventory: ExpiringInventory });
   const r = await post(`${gwUrl}/orders`, newOrder(), 'expired-after-pay');
   assert.strictEqual(r.data.state, 'REFUNDED');
+  assert.deepStrictEqual(r.data.history.slice(-3).map((h) => h.state), ['PAID', 'REFUND_PENDING', 'REFUNDED']);
   assert.strictEqual(r.data.failureReason, 'reservation_expired');
   const ledger = await paymentStore.ledgerFor(r.data.orderId);
   assert.deepStrictEqual(ledger.map((e) => e.kind), ['charge', 'refund']);
@@ -393,7 +393,7 @@ test('order: Payment lên sau hạn giữ hàng -> FAILED, không tạo charge r
 test('order: mất kết quả charge trước hạn -> đối soát sau hạn vẫn refund đúng một lần', async (t) => {
   const { gwUrl, paymentStore, reconciler } = await setup(t, {
     paymentReplicas: 1, payment: { enableFaults: true },
-    order: { attempts: 1, reservationTtlSeconds: 0.5, paymentSafetyMarginMs: 0 },
+    order: { attempts: 1, reservationTtlSeconds: 2, paymentSafetyMarginMs: 0 },
   });
   const created = await post(`${gwUrl}/orders`, newOrder({ payment: { token: 'tok_lost_response' } }), 'late-replay');
   assert.strictEqual(created.data.state, 'PAYMENT_PENDING');

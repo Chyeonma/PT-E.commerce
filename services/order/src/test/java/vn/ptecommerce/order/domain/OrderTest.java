@@ -2,12 +2,13 @@ package vn.ptecommerce.order.domain;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import vn.ptecommerce.order.TestOrders;
 import vn.ptecommerce.order.application.CreateOrderCommand;
+
 import vn.ptecommerce.order.infrastructure.json.Json;
 
 class OrderTest {
@@ -15,12 +16,12 @@ class OrderTest {
         JsonNode fixtures = Json.MAPPER.readTree(getClass().getResourceAsStream("/node-order-fixtures.json"));
         for (JsonNode fixture : fixtures.path("fingerprints")) {
             JsonNode body = fixture.path("body");
-            List<OrderItem> items = List.of(new OrderItem(body.path("items").get(0).path("sku").asText(),
+            List<OrderItem> items = List.of(new OrderItem(body.path("items").get(0).path("sku").stringValue(),
                     body.path("items").get(0).path("quantity").longValue()));
-            String type = body.path("payment").path("type").asText("card");
-            PaymentMethod method = new PaymentMethod(type, body.path("payment").path("token").asText());
-            String hash = OrderFingerprint.of(body.path("customerId").asText(), items, method);
-            assertEquals(fixture.path("hash").asText(), hash);
+            String type = body.path("payment").path("type").stringValue("card");
+            PaymentMethod method = new PaymentMethod(type, body.path("payment").path("token").stringValue());
+            String hash = OrderFingerprint.of(body.path("customerId").stringValue(), items, method);
+            assertEquals(fixture.path("hash").stringValue(), hash);
         }
     }
 

@@ -3,14 +3,14 @@
 Tài liệu liên quan: [Đề tài](chu%20de/DeTai.md) · [Sơ đồ](chu%20de/SoDoHeThong.md) · [Registry/Gateway (người 1)](Nguoi1-Registry-Gateway.md).
 
 > Đề tài yêu cầu cả nhóm thống nhất trước: hợp đồng API, tên dịch vụ, định danh, cấu trúc lỗi và trạng thái nghiệp vụ.
-> Đây là **đề xuất**. Phần đánh dấu **[cần người 2 chốt]** là phần người 2 cài đặt, có thể đổi nếu người 2 thấy không hợp lý.
+> Tài liệu mô tả hành vi hiện tại của các dịch vụ. Những mục cần nhóm duyệt vẫn được đánh dấu. Các ví dụ phản hồi chỉ liệt kê trường liên quan.
 
 ## 1. Quy ước chung
 
 | Mục | Quy ước |
 |---|---|
-| Giao thức | REST/JSON qua HTTP, `content-type: application/json; charset=utf-8` |
-| Truy cập | Mọi lời gọi giữa các dịch vụ đi **qua Gateway** (`http://gateway:8080`), không gọi thẳng bản sao |
+| Giao thức | REST/JSON qua HTTP, gửi JSON với `Content-Type: application/json` và mã hóa UTF-8 |
+| Truy cập | Order gọi Pricing, Inventory và Payment **qua Gateway** (`http://gateway:8080`). Mỗi dịch vụ đăng ký và gửi heartbeat trực tiếp tới Registry |
 | Tên dịch vụ (Registry) | `inventory-service`, `pricing-service`, `order-service`, `payment-service` (khớp `services/gateway/routes.json`) |
 | Tiền tố đường dẫn | Gateway giữ nguyên đường dẫn → service phục vụ `/inventory/...`, `/pricing/...`, `/orders/...`, `/payments/...` |
 | Tiền | Số nguyên theo đơn vị nhỏ nhất (VND → đồng), kèm `currency` (`"VND"`). Không dùng số thực |
@@ -24,11 +24,11 @@ Tài liệu liên quan: [Đề tài](chu%20de/DeTai.md) · [Sơ đồ](chu%20de/
 | `orderId` | Order | `ord_` + 16 ký tự hex | `ord_3f9a0c1d2e4b5a69` |
 | `reservationId` | Inventory | `res_` + hex | `res_8c1e...` |
 | `paymentId` | Payment | `pay_` + hex | `pay_a71b...` |
-| `X-Request-Id` | Gateway | chuỗi | dùng để lần vết log |
+| `X-Request-Id` | Gateway giữ giá trị client gửi hoặc tự tạo | chuỗi | lần vết từng yêu cầu |
 
 ### Idempotency-Key
 
-- Mọi lệnh **có tác dụng nghiệp vụ** (`POST` tạo/thay đổi trạng thái) nhận header `Idempotency-Key`.
+- Client phải gửi `Idempotency-Key` khi tạo đơn. Các API thu tiền và giữ cả giỏ hàng cũng yêu cầu khóa. Order tự sinh khóa cho từng thao tác phía sau.
 - Gateway chỉ gửi lại `POST` sang bản sao khác khi request có header này. Vì vậy Order **luôn** gắn khóa khi gọi Inventory/Payment.
 - Khóa do bên gọi sinh, **ổn định cho một thao tác logic**. Order dùng khóa suy ra từ đơn hàng:
 
@@ -40,17 +40,24 @@ Tài liệu liên quan: [Đề tài](chu%20de/DeTai.md) · [Sơ đồ](chu%20de/
 | Giải phóng hàng | `<orderId>:release` |
 | Hoàn tiền | `<orderId>:refund` |
 
-- Bên nhận phải xử lý:
-  - Cùng khóa, cùng nội dung → **trả lại kết quả lần đầu** (kèm header `Idempotent-Replayed: true`) và không thực hiện lại.
-  - Cùng khóa, khác nội dung → `422 idempotency_key_mismatch`.
-  - Cùng khóa, lần đầu còn đang xử lý → Payment trả `409 idempotency_in_progress` và `Retry-After`. Order trả `202` cùng trạng thái hiện tại của đơn.
+Khi nhận lại cùng khóa và cùng nội dung, từng API phản hồi như sau.
+
+| API | Kết quả khi gửi lại |
+|---|---|
+| Tạo đơn | Trả đơn đã lưu với `202` nếu còn dở hoặc `200` nếu đã kết thúc. |
+| Giữ cả giỏ | Trả `200` cùng thông tin giữ hàng hiện tại. |
+| Thu tiền | Trả kết quả thu tiền ban đầu khi đã xong. Nếu đang xử lý và chưa hết lease, trả `409 idempotency_in_progress` với `Retry-After: 1`. |
+| Xác nhận, giải phóng | Inventory dựa vào trạng thái của `reservationId`. Xem mục 3. |
+| Hoàn tiền | Payment dựa vào trạng thái của `paymentId`. Xem mục 4. |
+
+Ba API tạo đơn, giữ cả giỏ và thu tiền trả `Idempotent-Replayed: true` khi trả lại kết quả đã lưu. Nếu cùng khóa nhưng nội dung nghiệp vụ khác, các API này trả `422 idempotency_key_mismatch`. Khóa gửi kèm khi xác nhận, giải phóng hoặc hoàn tiền cho phép Gateway thử lại. Các thao tác này chống lặp theo mã tài nguyên và trạng thái hiện tại.
 
 ### Cấu trúc lỗi
 
-Cùng dạng với lỗi của Gateway:
+Order và Payment dùng `ApiAdvice` để trả mã lỗi, thông báo và `requestId`. Ví dụ khi nội dung JSON không hợp lệ
 
 ```json
-{ "error": "out_of_stock", "message": "SKU P1: requested 3, available 1", "requestId": "..." }
+{ "error": "bad_request", "message": "invalid JSON body", "requestId": "..." }
 ```
 
 | HTTP | `error` | Ý nghĩa |
@@ -62,6 +69,8 @@ Cùng dạng với lỗi của Gateway:
 | 409 | `reservation_expired`, `reservation_released` | Giữ hàng không còn hiệu lực để xác nhận |
 | 409 | `idempotency_in_progress` | Yêu cầu trùng đang được xử lý |
 | 409 | `not_refundable` | Thanh toán không ở trạng thái hoàn tiền được |
+| 409 | `payment_window_expired` | Khóa thanh toán mới đến sau hoặc đúng hạn giữ hàng |
+| 413 | `bad_request` | JSON tạo đơn hoặc thu tiền vượt 1 MiB |
 | 422 | `idempotency_key_mismatch` | Dùng lại khóa cho nội dung khác |
 | 5xx | `internal_error`, (gateway) `no_available_instance`, `upstream_unavailable` | Lỗi tạm thời, có thể thử lại nếu có khóa |
 
@@ -99,7 +108,7 @@ Bản tích hợp hỗ trợ API cả giỏ ở trên, trả `200` khi gửi l�
 `Idempotent-Replayed: true`. API một sản phẩm của người 2 vẫn có ở
 `POST /inventory/reserve`; xem [tài liệu Inventory/Pricing](Nguoi2-Inventory-Pricing.md).
 
-### `POST /inventory/reservations/:reservationId/confirm` — ConfirmReservation (cần `Idempotency-Key`)
+### `POST /inventory/reservations/:reservationId/confirm` — ConfirmReservation (Order gửi `Idempotency-Key` để Gateway có thể thử lại)
 
 ```json
 200 { "reservationId": "res_...", "status": "CONFIRMED" }
@@ -107,7 +116,7 @@ Bản tích hợp hỗ trợ API cả giỏ ở trên, trả `200` khi gửi l�
 409 { "error": "reservation_released" }
 ```
 
-Xác nhận lại một reservation đã `CONFIRMED` → `200` (lũy đẳng).
+Xác nhận lại một lượt giữ hàng đã `CONFIRMED` trả `200` và `replayed: true` trong JSON. Kho chỉ trừ hàng một lần.
 
 ### `POST /inventory/reservations/:reservationId/release` — ReleaseReservation
 
@@ -116,7 +125,7 @@ Xác nhận lại một reservation đã `CONFIRMED` → `200` (lũy đẳng).
 409 { "error": "reservation_confirmed" }                    // không giải phóng hàng đã bán
 ```
 
-Trạng thái reservation: `ACTIVE → CONFIRMED | RELEASED | EXPIRED`.
+Nếu đã giải phóng hoặc hết hạn, lệnh giải phóng trả `200` với trạng thái `RELEASED` hoặc `EXPIRED`. API giỏ hàng hiển thị `ACTIVE → CONFIRMED | RELEASED | EXPIRED`.
 
 ## 4. Payment — người 3
 
@@ -124,37 +133,42 @@ Trạng thái reservation: `ACTIVE → CONFIRMED | RELEASED | EXPIRED`.
 
 ```json
 Request { "orderId": "ord_...", "amount": 300000, "currency": "VND",
-          "method": { "type": "card", "token": "tok_ok" }, "chargeBefore": "2026-12-01T10:00:30Z" }
+          "method": { "type": "card", "token": "tok_ok" } }
 201     { "paymentId": "pay_...", "orderId": "ord_...", "amount": 300000, "currency": "VND",
           "status": "SUCCEEDED", "failureCode": null, "createdAt": "...", "updatedAt": "..." }
 402     { "error": "payment_declined", "payment": { ..., "status": "FAILED", "failureCode": "card_declined" } }
 ```
 
-- Gửi lại cùng khóa → cùng status code và body như lần đầu, thêm header `Idempotent-Replayed: true`.
+- Thiếu khóa hoặc khóa chỉ có khoảng trắng trả `400 idempotency_key_required`.
+- Gửi lại cùng khóa và nội dung sau khi đã xử lý xong trả cùng mã HTTP và kết quả thu tiền, kèm `Idempotent-Replayed: true`. Với lỗi `402`, `requestId` thuộc lần gọi hiện tại nên có thể khác lần đầu.
 - Sau khi hoàn tiền, gửi lại lệnh charge với khóa cũ vẫn trả kết quả charge ban đầu;
   dùng `GET /payments/:paymentId` để lấy trạng thái hiện tại (`REFUNDED`).
-- `chargeBefore` là hạn ISO-8601 tùy chọn để nhận thanh toán mới. Order luôn truyền hạn
-  giữ hàng. Hạn được kiểm tra nguyên tử tại Store: khóa chưa tồn tại và đã quá hạn →
+- `chargeBefore` là hạn ISO-8601 tùy chọn để nhận thanh toán mới. Ví dụ trên bỏ trường này để có thể chạy lại. Khi đặt hàng, Order luôn truyền `chargeBefore` bằng hạn
+  giữ hàng `reservation.expiresAt`. Kho kiểm tra thời hạn khi nhận khóa mới. Nếu `now >= chargeBefore`, Payment trả
   `409 payment_window_expired`, không tạo payment/sổ cái. Khóa đã tồn tại vẫn tiếp tục
   xử lý hoặc trả kết quả cũ, kể cả sau hạn. Trường này không nằm trong dấu vân tay
   tài chính (orderId, amount, currency, method), nên vẫn thử lại được các khóa cũ.
   Sai định dạng hạn → `400 bad_request`.
 - Các token giả lập (không có cổng thanh toán thật):
   - `tok_ok`: thành công.
-  - `tok_declined`: bị từ chối.
+  - `tok_declined` mô phỏng thẻ bị từ chối (`card_declined`).
+  - `tok_insufficient` mô phỏng thiếu số dư (`insufficient_funds`).
   - `tok_lost_response`: thành công nhưng lần đầu **cố ý mất phản hồi** (chỉ khi `ENABLE_FAULTS=1`), dùng để demo.
 
 Trạng thái payment: `PROCESSING → SUCCEEDED | FAILED`, `SUCCEEDED → REFUNDED`.
 
 ### `GET /payments/:paymentId`, `GET /payments?orderId=...`
 
-Dùng để xem và đối soát.
+Tra theo `paymentId` trả trạng thái hiện tại. Tra theo `orderId` trả danh sách `payments`. Thiếu `orderId` khi gọi `GET /payments` trả `400 bad_request`.
 
 ### `POST /payments/:paymentId/refund` — RefundPayment
 
+Order gửi khóa `<orderId>:refund` để Gateway có thể thử lại. [PaymentController.refund()](../services/payment/src/main/java/vn/ptecommerce/payment/api/PaymentController.java) chỉ nhận `paymentId`. Endpoint này không bắt buộc `Idempotency-Key` và không trả `Idempotent-Replayed`. Kho chỉ hoàn tiền khi chuyển từ `SUCCEEDED` sang `REFUNDED`. Gọi lại cùng `paymentId` vẫn trả `200` và không tạo thêm dòng `refund`.
+
 ```json
 200 { "paymentId": "pay_...", "status": "REFUNDED", ... }    // gọi lại vẫn 200, chỉ hoàn 1 lần
-409 { "error": "not_refundable" }
+404 { "error": "not_found" }
+409 { "error": "not_refundable" }    // PROCESSING hoặc FAILED
 ```
 
 ### `GET /payments/_ledger?orderId=...` (phục vụ minh chứng)
@@ -162,7 +176,7 @@ Dùng để xem và đối soát.
 Sổ cái các lần tính tiền/hoàn tiền thực sự đã ghi nhận:
 
 ```json
-{ "orderId": "ord_...", "entries": [{ "paymentId": "pay_...", "kind": "charge", "amount": 300000 }], "charges": 1 }
+{ "orderId": "ord_...", "entries": [{ "paymentId": "pay_...", "kind": "charge", "amount": 300000 }], "charges": 1, "refunds": 0 }
 ```
 
 ## 5. Order — người 3
@@ -198,6 +212,8 @@ Tổng vượt giới hạn → đơn `FAILED` với `failureReason: invalid_tot
 ```
 
 ### `GET /orders/:orderId` — GetOrder
+
+Trả `200` kèm trạng thái và lịch sử đơn hiện tại, hoặc `404 not_found` nếu không có đơn. Phản hồi loại bỏ token thanh toán, khóa chống lặp và thông tin lease.
 
 ### Trạng thái đơn hàng
 

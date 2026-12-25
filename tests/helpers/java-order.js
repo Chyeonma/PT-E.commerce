@@ -2,7 +2,7 @@
 
 const { spawn } = require('node:child_process');
 const { existsSync } = require('node:fs');
-const { delimiter, resolve } = require('node:path');
+const { resolve } = require('node:path');
 const { createInterface } = require('node:readline');
 
 // Only test plumbing remains JavaScript: Order itself runs in a JVM.
@@ -14,7 +14,8 @@ async function startJavaOrder(t, options = {}) {
     throw new Error('Build Java Order first: cd services/order && ./mvnw package');
   }
   const child = spawn(process.env.JAVA || 'java', [
-    '-cp', [jar, classes].join(delimiter), 'vn.ptecommerce.order.api.OrderTestHost',
+    '-Dloader.path=' + classes, '-Dloader.main=vn.ptecommerce.order.api.OrderTestHost',
+    '-cp', jar, 'org.springframework.boot.loader.launch.PropertiesLauncher',
   ], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
   let stderr = '';
   let closed = false;

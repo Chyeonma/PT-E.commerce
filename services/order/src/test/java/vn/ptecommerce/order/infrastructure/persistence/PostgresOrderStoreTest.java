@@ -66,7 +66,7 @@ class PostgresOrderStoreTest extends OrderStoreContract {
         var fixture = Json.MAPPER.readTree(getClass().getResourceAsStream("/node-order-fixtures.json")).path("legacy");
         try (Connection connection = source.getConnection(); PreparedStatement statement = connection.prepareStatement(
                 "INSERT INTO orders(order_id, client_key, state, data) VALUES (?, ?, ?, ?::jsonb)")) {
-            statement.setString(1, fixture.path("orderId").asText());
+            statement.setString(1, fixture.path("orderId").stringValue());
             statement.setString(2, "legacy-key");
             statement.setString(3, "PAYMENT_PENDING");
             statement.setString(4, fixture.toString());

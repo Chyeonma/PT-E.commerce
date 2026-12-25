@@ -1,15 +1,18 @@
 package vn.ptecommerce.payment.application;
 
-import java.util.function.BiConsumer;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
 
 import vn.ptecommerce.payment.domain.PaymentProcessor;
 import vn.ptecommerce.payment.domain.PaymentRecord;
 import vn.ptecommerce.payment.domain.PaymentStatus;
 import vn.ptecommerce.payment.domain.PaymentStore;
 
-/** Payment use cases. Request parsing and HTTP response formatting live outside this class. */
+@Service
 public final class PaymentService {
     public record ChargeResult(PaymentRecord payment, boolean replayed, boolean dropResponse) {}
 
@@ -23,8 +26,10 @@ public final class PaymentService {
         this(store, processor, instanceId, leaseMs, (id, state) -> {});
     }
 
-    public PaymentService(PaymentStore store, PaymentProcessor processor, String instanceId, long leaseMs,
-                             BiConsumer<String, PaymentStatus> onChange) {
+    @Autowired
+    public PaymentService(PaymentStore store, PaymentProcessor processor, String instanceId,
+                          @Value("${payment.lease-ms}") long leaseMs, BiConsumer<String, PaymentStatus> onChange) {
+        if (leaseMs <= 0) throw new IllegalArgumentException("payment.lease-ms must be positive");
         this.store = store;
         this.processor = processor;
         this.instanceId = instanceId;
@@ -33,11 +38,14 @@ public final class PaymentService {
     }
 
     public ChargeResult charge(String idempotencyKey, ChargeCommand request) throws InterruptedException {
-        requireIdempotencyKey(idempotencyKey);
-        String requestHash = PaymentFingerprint.of(request);
-        PaymentStore.NewPayment newPayment = newPayment(idempotencyKey, requestHash, request);
-        PaymentStore.ClaimResult claim = store.claimPayment(newPayment);
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new PaymentException(PaymentException.Code.IDEMPOTENCY_KEY_REQUIRED,
+                    "Idempotency-Key header is required");
+        }
 
+        // Khóa nhận diện lần thanh toán. Hash phát hiện cùng khóa nhưng khác nội dung.
+        String requestHash = PaymentFingerprint.of(request);
+        var claim = store.claimPayment(newPayment(idempotencyKey, requestHash, request));
         if (claim.payment() == null) {
             throw new PaymentException(PaymentException.Code.PAYMENT_WINDOW_EXPIRED,
                     "reservation expired before payment was admitted");
@@ -46,6 +54,7 @@ public final class PaymentService {
             return replayOrReject(claim.payment(), requestHash);
         }
 
+        // Chỉ replica giành được quyền xử lý mới gọi bộ mô phỏng thanh toán.
         PaymentProcessor.Result outcome = processor.charge(request.method());
         PaymentRecord completed = store.completeCharge(
                 claim.payment().paymentId(), outcome.succeeded(), outcome.failureCode()
@@ -81,13 +90,7 @@ public final class PaymentService {
         return store.ledgerFor(orderId);
     }
 
-    public static void requireIdempotencyKey(String key) {
-        if (key == null || key.isEmpty()) {
-            throw new PaymentException(PaymentException.Code.IDEMPOTENCY_KEY_REQUIRED,
-                    "Idempotency-Key header is required");
-        }
-    }
-
+    // Khác nội dung → 422. Đang xử lý → 409. Đã xong → trả lại kết quả lần đầu.
     private ChargeResult replayOrReject(PaymentRecord payment, String requestHash) {
         if (!payment.requestHash().equals(requestHash)) {
             throw new PaymentException(PaymentException.Code.IDEMPOTENCY_KEY_MISMATCH,

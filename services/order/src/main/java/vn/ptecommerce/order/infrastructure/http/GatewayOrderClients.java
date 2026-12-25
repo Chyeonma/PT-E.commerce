@@ -1,17 +1,21 @@
 package vn.ptecommerce.order.infrastructure.http;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import vn.ptecommerce.order.application.OrderClients;
 import vn.ptecommerce.order.application.ServiceResponse;
@@ -23,18 +27,20 @@ import vn.ptecommerce.order.infrastructure.json.Json;
 public final class GatewayOrderClients implements OrderClients {
     private final HttpClient http;
     private final String baseUrl;
-    private final Duration timeout;
+    private final RestClient rest;
 
     public GatewayOrderClients(String baseUrl, Duration timeout) {
         this.baseUrl = baseUrl.replaceAll("/+$", "");
-        this.timeout = timeout;
         http = HttpClient.newBuilder().connectTimeout(timeout).build();
+        var factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(timeout);
+        rest = RestClient.builder().requestFactory(factory).build();
     }
 
     @Override
     public ServiceResponse<Price> getPrice(String orderId, String sku) throws InterruptedException {
         String path = "/pricing/prices/" + encode(sku);
-        return request(orderId, "GET", path, null, null, Price.class);
+        return request(orderId, HttpMethod.GET, path, null, null, Price.class);
     }
 
     @Override
@@ -44,58 +50,54 @@ public final class GatewayOrderClients implements OrderClients {
             items.add(new ReservationItem(item.sku(), item.quantity()));
         }
         ReserveRequest body = new ReserveRequest(order.orderId, items, ttlSeconds);
-        return request(order.orderId, "POST", "/inventory/reservations", body, order.orderId + ":reserve", ReservationResult.class);
+        return request(order.orderId, HttpMethod.POST, "/inventory/reservations", body, order.orderId + ":reserve", ReservationResult.class);
     }
 
     @Override
     public ServiceResponse<ReservationResult> confirm(Order order) throws InterruptedException {
         String path = reservationPath(order) + "/confirm";
         OrderReference body = new OrderReference(order.orderId);
-        return request(order.orderId, "POST", path, body, order.orderId + ":confirm", ReservationResult.class);
+        return request(order.orderId, HttpMethod.POST, path, body, order.orderId + ":confirm", ReservationResult.class);
     }
 
     @Override
     public ServiceResponse<ReservationResult> release(Order order) throws InterruptedException {
         String path = reservationPath(order) + "/release";
         OrderReference body = new OrderReference(order.orderId);
-        return request(order.orderId, "POST", path, body, order.orderId + ":release", ReservationResult.class);
+        return request(order.orderId, HttpMethod.POST, path, body, order.orderId + ":release", ReservationResult.class);
     }
 
     @Override
     public ServiceResponse<PaymentResult> charge(Order order) throws InterruptedException {
         ChargeRequest body = new ChargeRequest(order.orderId, order.totalAmount, order.currency,
                 order.payment.method(), order.reservation.expiresAt());
-        return request(order.orderId, "POST", "/payments", body, order.orderId + ":pay", PaymentResult.class);
+        // Mọi lần thử thanh toán cho cùng đơn đều dùng lại khóa này.
+        return request(order.orderId, HttpMethod.POST, "/payments", body, order.orderId + ":pay", PaymentResult.class);
     }
 
     @Override
     public ServiceResponse<PaymentResult> refund(Order order) throws InterruptedException {
         String path = "/payments/" + encode(order.payment.paymentId()) + "/refund";
-        return request(order.orderId, "POST", path, null, order.orderId + ":refund", PaymentResult.class);
+        return request(order.orderId, HttpMethod.POST, path, null, order.orderId + ":refund", PaymentResult.class);
     }
 
-    private <T> ServiceResponse<T> request(String orderId, String method, String path,
+    private <T> ServiceResponse<T> request(String orderId, HttpMethod method, String path,
                                           Object body, String key,
                                           Class<T> responseType) throws InterruptedException {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path));
-        builder.timeout(timeout);
-        builder.header("X-Order-Id", orderId);
-        if (key != null) {
-            builder.header("Idempotency-Key", key);
-        }
-
-        HttpRequest.BodyPublisher publisher = HttpRequest.BodyPublishers.noBody();
+        var call = rest.method(method)
+                .uri(URI.create(baseUrl + path))
+                .header("X-Order-Id", orderId);
+        if (key != null) call.header("Idempotency-Key", key);
         if (body != null) {
-            builder.header("Content-Type", "application/json");
-            String bodyJson = Json.write(body);
-            publisher = HttpRequest.BodyPublishers.ofString(bodyJson);
+            call.contentType(MediaType.APPLICATION_JSON)
+                    .body(Json.write(body).getBytes(StandardCharsets.UTF_8));
         }
-        HttpRequest request = builder.method(method, publisher).build();
-
         try {
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            return decode(response.statusCode(), response.body(), responseType);
-        } catch (IOException exception) {
+            // exchange preserves 402, 409 and 422 for the workflow's business decisions.
+            return call.exchange((request, response) -> decode(response.getStatusCode().value(),
+                    new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8), responseType));
+        } catch (ResourceAccessException exception) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             return new ServiceResponse<>(0, null, null, true);
         }
     }
@@ -104,7 +106,7 @@ public final class GatewayOrderClients implements OrderClients {
         JsonNode json = null;
         try {
             json = Json.MAPPER.readTree(body);
-        } catch (IOException exception) {
+        } catch (JacksonException exception) {
             // An unreadable success response remains an unknown outcome in the workflow.
         }
 
@@ -112,8 +114,8 @@ public final class GatewayOrderClients implements OrderClients {
         T result = null;
         if (json != null && json.isObject()) {
             JsonNode error = json.get("error");
-            if (error != null && error.isTextual()) {
-                errorCode = error.textValue();
+            if (error != null && error.isString()) {
+                errorCode = error.stringValue();
             }
 
             JsonNode resultJson = json;
@@ -122,7 +124,7 @@ public final class GatewayOrderClients implements OrderClients {
             }
             try {
                 result = readResult(resultJson, responseType);
-            } catch (IOException | IllegalArgumentException exception) {
+            } catch (IOException | JacksonException | IllegalArgumentException exception) {
                 result = null;
             }
         }
@@ -135,12 +137,12 @@ public final class GatewayOrderClients implements OrderClients {
     }
 
     private <T> T readResult(JsonNode json, Class<T> responseType) throws IOException {
-        if (!json.isObject()) {
+        if (!(json instanceof ObjectNode object)) {
             return Json.MAPPER.treeToValue(json, responseType);
         }
 
         // Accept 10.0 or 1e1 when exactly integral, while rejecting fractional or overflowing values.
-        ObjectNode normalized = json.deepCopy();
+        ObjectNode normalized = object.deepCopy();
         for (String field : List.of("amount", "unitPrice")) {
             JsonNode value = normalized.get(field);
             if (value == null || !value.isNumber()) {

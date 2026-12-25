@@ -33,8 +33,8 @@ giữ lại các volume. FileStore hiện phù hợp với các bản sao trên 
 | `services/registry`, `services/gateway` | Danh bạ, heartbeat, định tuyến, round-robin và retry |
 | `services/demo-console` | Giao diện cục bộ để quan sát dịch vụ, tạo và theo dõi đơn hàng |
 | `services/inventory`, `services/pricing` | Tồn kho, giữ hàng có TTL, giá sản phẩm; Node.js |
-| `services/order` | Order Java 21: API, điều phối, đối soát, PostgreSQL và Maven Wrapper riêng |
-| `services/payment` | Payment Java 21: mã nguồn, test, `pom.xml`, `mvnw`, `mvnw.cmd` và `.mvn/` |
+| `services/order` | Spring Boot, Java 21. Điều phối đơn hàng, đối soát và lưu trạng thái trong PostgreSQL |
+| `services/payment` | Spring Boot, Java 21. Thanh toán, hoàn tiền và ghi sổ cái trong PostgreSQL |
 | `packages/registry-client` | Client đăng ký dịch vụ cho Node.js |
 | `packages/file-store` | Kho JSON có khóa liên tiến trình và ghi nguyên tử |
 | `packages/service-kit` | Tiện ích HTTP/JSON dùng chung cho Node.js |
@@ -43,13 +43,12 @@ giữ lại các volume. FileStore hiện phù hợp với các bản sao trên 
 | `scripts` | Demo và công cụ khởi động/kiểm thử |
 | `docs` | Hợp đồng API, hướng dẫn từng mô-đun và tài liệu môn học |
 
-Mã Payment chia thành `api` (HTTP), `application` (các thao tác nghiệp vụ), `domain`
-(dữ liệu và interface) và `infrastructure` (PostgreSQL, bộ mô phỏng, Registry, JSON).
-`PaymentApplication` khởi tạo và nối các thành phần. Xem [hướng dẫn đọc code Payment](docs/Nguoi3-Order-Payment.md#đọc-code-payment).
-
-Order cũng chia theo `api`, `application`, `domain`, `infrastructure`. `OrderApplication` nối
-các thành phần; điều phối, đối soát và gia hạn lease là ba phần riêng. Xem
-[cấu trúc và hướng dẫn đọc code Order](docs/Nguoi3-Order-Payment.md#đọc-code-order).
+`OrderApplication` và `PaymentApplication` khởi động hai ứng dụng Spring Boot độc lập.
+Mỗi dịch vụ có `application.yml` riêng. Thư mục `config` định nghĩa các thành phần
+Spring quản lý, `api` nhận HTTP, `application` điều phối nghiệp vụ, `domain` chứa
+quy tắc và `infrastructure` kết nối các hệ thống bên ngoài. Xem hướng dẫn đọc code
+[Order](docs/Nguoi3-Order-Payment.md#đọc-code-order) và
+[Payment](docs/Nguoi3-Order-Payment.md#đọc-code-payment).
 
 ## Kiểm thử và demo
 

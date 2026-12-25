@@ -61,7 +61,7 @@ class GatewayOrderClientsTest {
         clients.charge(order);
         assertEquals(order.orderId, orderHeader.get());
         assertEquals(order.orderId + ":pay", key.get());
-        assertEquals(order.reservation.expiresAt(), Json.MAPPER.readTree(requestBody.get()).path("chargeBefore").asText());
+        assertEquals(order.reservation.expiresAt(), Json.MAPPER.readTree(requestBody.get()).path("chargeBefore").stringValue());
         clients.confirm(order);
         assertEquals("/inventory/reservations/res%2Fone/confirm", requestPath.get());
         assertEquals(order.orderId + ":confirm", key.get());

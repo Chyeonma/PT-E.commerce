@@ -10,7 +10,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.Banner;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 
+import vn.ptecommerce.order.OrderApplication;
+import vn.ptecommerce.order.domain.OrderStore;
+import vn.ptecommerce.order.infrastructure.persistence.MemoryOrderStore;
 import vn.ptecommerce.order.infrastructure.json.Json;
 
 class RegistryClientTest {
@@ -20,9 +26,11 @@ class RegistryClientTest {
         var deletions = new AtomicInteger();
         var forget = new AtomicBoolean();
         var registration = new AtomicReference<String>();
+        var paths = new java.util.concurrent.ConcurrentHashMap<String, String>();
         HttpServer registry = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         registry.createContext("/", ex -> {
             try (ex) {
+                paths.put(ex.getRequestMethod(), ex.getRequestURI().getPath());
                 int status = 200;
                 switch (ex.getRequestMethod()) {
                     case "POST" -> {
@@ -38,19 +46,29 @@ class RegistryClientTest {
         });
         registry.start();
         try {
-            try (var client = new RegistryClient("http://127.0.0.1:" + registry.getAddress().getPort(),
-                    "java-order-1", "127.0.0.1", 3000, 1)) {
-                client.start();
+            try (var context = new SpringApplicationBuilder(OrderApplication.class)
+                    .bannerMode(Banner.Mode.OFF).logStartupInfo(false).registerShutdownHook(false)
+                    .run("--server.address=127.0.0.1", "--server.port=0", "--logging.level.root=OFF",
+                            "--DATABASE_URL=", "--INSTANCE_ID=java-order-1", "--ADVERTISE_HOST=127.0.0.1",
+                            "--REGISTRY_TTL_SECONDS=1", "--REGISTRY_URL=http://127.0.0.1:" + registry.getAddress().getPort())) {
+                assertInstanceOf(MemoryOrderStore.class, context.getBean(OrderStore.class));
+                int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
                 await(() -> registrations.get() == 1);
                 var body = Json.MAPPER.readTree(registration.get());
-                assertEquals("order-service", body.path("serviceName").asText());
-                assertEquals("java-order-1", body.path("instanceId").asText());
-                assertEquals(3000, body.path("port").asInt());
+                assertEquals("order-service", body.path("serviceName").stringValue());
+                assertEquals("java-order-1", body.path("instanceId").stringValue());
+                assertEquals(port, body.path("port").asInt());
+                assertEquals(1, body.path("ttlSeconds").asInt());
+                assertEquals("127.0.0.1", body.path("host").stringValue());
                 await(() -> heartbeats.get() > 0);
                 forget.set(true);
                 await(() -> registrations.get() == 2);
             }
             assertEquals(1, deletions.get());
+            String instance = "/services/order-service/instances/java-order-1";
+            assertEquals("/services/register", paths.get("POST"));
+            assertEquals(instance + "/heartbeat", paths.get("PUT"));
+            assertEquals(instance, paths.get("DELETE"));
         } finally { registry.stop(0); }
     }
 

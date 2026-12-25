@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: payment-service
+  threads:
+    virtual:
+      enabled: true
+  web:
+    resources:
+      add-mappings: false
+
+server:
+  port: ${PORT:3000}
+
+registry:
+  instance-id: ${INSTANCE_ID:}
+  url: ${REGISTRY_URL:}
+  host: ${ADVERTISE_HOST:}
+  ttl-seconds: ${REGISTRY_TTL_SECONDS:10}
+
+payment:
+  lease-ms: ${PAYMENT_LEASE_MS:10000}
+  processing-ms: ${PAYMENT_PROCESSING_MS:0}
+  enable-faults: ${ENABLE_FAULTS:0}

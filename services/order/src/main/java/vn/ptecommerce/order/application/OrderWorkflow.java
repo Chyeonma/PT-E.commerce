@@ -18,7 +18,7 @@ import vn.ptecommerce.order.domain.OrderPayment;
 import vn.ptecommerce.order.domain.OrderState;
 import vn.ptecommerce.order.domain.Reservation;
 
-/** Business steps only. HTTP, JSON and SQL are implemented by adapters. */
+/** Mỗi trạng thái của đơn quyết định bước tiếp theo trong quy trình đặt hàng. */
 public final class OrderWorkflow {
     public enum Progress { CONTINUE, WAIT }
 
@@ -32,6 +32,7 @@ public final class OrderWorkflow {
         this.clock = clock;
     }
 
+    // CONTINUE chạy tiếp sau khi lưu. WAIT giữ nguyên bước để OrderReconciler thử lại.
     public Progress nextStep(Order order, OrderLease lease) throws InterruptedException {
         return switch (order.state) {
             case CREATED -> price(order, lease);
@@ -124,6 +125,7 @@ public final class OrderWorkflow {
     private Progress pay(Order order, OrderLease lease) throws InterruptedException {
         ServiceResponse<PaymentResult> response = retry(lease, () -> clients.charge(order));
         if (response.retryable()) {
+            // Có thể Payment đã thu tiền nhưng phản hồi bị mất. Lần sau vẫn dùng cùng khóa.
             return pause(order, "payment outcome unknown: " + response.describe());
         }
         if (response.isSuccessful()) {
@@ -174,6 +176,7 @@ public final class OrderWorkflow {
             return move(order, OrderState.COMPLETED, null);
         }
 
+        // Đã thu tiền nhưng kho từ chối xác nhận. Cần hoàn tiền để bù trừ.
         order.failureReason = response.errorCode();
         if (order.failureReason == null) {
             order.failureReason = "inventory_error";

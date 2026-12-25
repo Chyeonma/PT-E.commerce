@@ -60,6 +60,11 @@ class PaymentServiceTest {
     @Test void validatesCommandsOutsideTheHttpLayer() {
         PaymentException invalid = assertThrows(PaymentException.class, () -> command(0));
         assertEquals(PaymentException.Code.INVALID_REQUEST, invalid.code());
+
+        var service = new PaymentService(store, method -> fail("Blank key reached processor"), "test", 10000);
+        PaymentException blank = assertThrows(PaymentException.class, () -> service.charge("   ", command(300000)));
+        assertEquals(PaymentException.Code.IDEMPOTENCY_KEY_REQUIRED, blank.code());
+        assertTrue(store.listByOrder("order-1").isEmpty());
     }
 
     private ChargeCommand command(long amount) {

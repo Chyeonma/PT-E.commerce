@@ -1,15 +1,18 @@
 package vn.ptecommerce.order.application;
 
-import java.util.function.BiConsumer;
 import java.time.Clock;
-import vn.ptecommerce.order.domain.OrderState;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
 
 import vn.ptecommerce.order.domain.Order;
 import vn.ptecommerce.order.domain.OrderException;
 import vn.ptecommerce.order.domain.OrderFingerprint;
+import vn.ptecommerce.order.domain.OrderState;
 import vn.ptecommerce.order.domain.OrderStore;
 
-/** Creates orders and persists every workflow step under a live lease. */
+@Service
 public final class OrderOrchestrator {
     public record CreateResult(Order order, boolean replayed) {}
 
@@ -25,9 +28,9 @@ public final class OrderOrchestrator {
         this(store, clients, settings, instanceId, clock, (id, state) -> {});
     }
 
+    @Autowired
     public OrderOrchestrator(OrderStore store, OrderClients clients, OrderSettings settings,
-                             String instanceId, Clock clock,
-                             BiConsumer<String, OrderState> onChange) {
+                             String instanceId, Clock clock, BiConsumer<String, OrderState> onChange) {
         this.store = store;
         this.settings = settings;
         this.instanceId = instanceId;
@@ -41,7 +44,8 @@ public final class OrderOrchestrator {
         Order newOrder = Order.create(command.customerId(), command.items(), command.payment(),
                 requestHash, clientKey, clock.instant());
 
-        OrderStore.CreatedOrder created = store.create(newOrder, instanceId, settings.leaseMs());
+        // Nếu khách gửi lại cùng yêu cầu, trả đơn đã lưu thay vì chạy lại từ đầu.
+        var created = store.create(newOrder, instanceId, settings.leaseMs());
         if (!created.created()) {
             return new CreateResult(created.order(), true);
         }
@@ -61,9 +65,7 @@ public final class OrderOrchestrator {
 
     public Order drive(Order order, String leaseToken) throws InterruptedException {
         Order current = order.copy();
-        OrderLease lease = new OrderLease(store, current.orderId, leaseToken, settings.leaseMs());
-
-        try {
+        try (var lease = new OrderLease(store, current.orderId, leaseToken, settings.leaseMs())) {
             lease.start();
             while (!current.state.isTerminal()) {
                 lease.ensureActive();
@@ -71,8 +73,8 @@ public final class OrderOrchestrator {
                 OrderWorkflow.Progress progress = workflow.nextStep(current, lease);
                 lease.ensureActive();
 
-                boolean saved = store.save(current, leaseToken, settings.leaseMs());
-                if (!saved) {
+                // Lưu từng bước để replica khác có thể tiếp tục nếu tiến trình này dừng.
+                if (!store.save(current, leaseToken, settings.leaseMs())) {
                     throw new OrderLease.LostException(current.orderId);
                 }
                 if (current.state != previous) {
@@ -84,23 +86,18 @@ public final class OrderOrchestrator {
             }
             return current;
         } catch (OrderLease.LostException exception) {
-            // Another driver owns the latest state. Never return this driver's unsaved changes.
+            // Đã mất quyền xử lý, đọc lại trạng thái mới nhất từ kho.
             return get(current.orderId);
         } finally {
-            lease.close();
             store.release(current.orderId, leaseToken);
         }
     }
 
-    public OrderStore store() {
-        return store;
+    OrderStore.ClaimedOrder claimNext(long minAgeMs, Set<String> visited) {
+        return store.claimNext(instanceId, settings.leaseMs(), minAgeMs, visited);
     }
 
-    public String instanceId() {
-        return instanceId;
-    }
-
-    public OrderSettings settings() {
-        return settings;
+    long reconcileMinAgeMs() {
+        return settings.reconcileMinAgeMs();
     }
 }

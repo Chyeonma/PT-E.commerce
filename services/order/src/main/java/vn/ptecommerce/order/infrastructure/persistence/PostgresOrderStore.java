@@ -1,202 +1,88 @@
 package vn.ptecommerce.order.infrastructure.persistence;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.sql.Array;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
-
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.SqlArrayValue;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.ptecommerce.order.domain.Order;
 import vn.ptecommerce.order.domain.OrderStore;
 import vn.ptecommerce.order.infrastructure.json.Json;
 
 public final class PostgresOrderStore implements OrderStore {
-    private final DataSource dataSource;
-
-    public PostgresOrderStore(String databaseUrl) {
-        this(DatabaseConnections.create(databaseUrl));
-    }
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactions;
 
     public PostgresOrderStore(DataSource dataSource) {
-        this.dataSource = dataSource;
+        jdbc = new JdbcTemplate(dataSource);
+        transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
     }
 
     @Override
     public void init() {
-        String schema = readSchema();
-        try (Connection connection = dataSource.getConnection()) {
-            connection.setAutoCommit(false);
-            try (Statement statement = connection.createStatement()) {
-                statement.execute("SELECT pg_advisory_xact_lock(735002)");
-                statement.execute(schema);
-                connection.commit();
-            } catch (SQLException exception) {
-                connection.rollback();
-                throw exception;
-            }
-        } catch (SQLException exception) {
-            throw databaseFailure(exception);
+        try {
+            String schema = new ClassPathResource("order-schema.sql").getContentAsString(StandardCharsets.UTF_8);
+            transactions.executeWithoutResult(status -> {
+                jdbc.execute("SELECT pg_advisory_xact_lock(735002)");
+                jdbc.execute(schema);
+            });
+        } catch (IOException | DataAccessException | TransactionException error) {
+            throw new StorageException("Cannot initialize Order schema", error);
         }
     }
 
     @Override
     public CreatedOrder create(Order order, String owner, long leaseMs) {
-        String leaseToken = UUID.randomUUID().toString();
-        String orderJson = Json.write(order);
+        String token = UUID.randomUUID().toString();
+        String key = order.clientKey == null || order.clientKey.isEmpty() ? null : order.clientKey;
+        Order inserted = query(OrderQueries.CREATE, order.orderId, key, order.state.name(),
+                Json.write(order), owner, leaseMs, token);
+        if (inserted != null) return new CreatedOrder(inserted, true, token);
 
-        try (Connection connection = dataSource.getConnection()) {
-            try (PreparedStatement statement = connection.prepareStatement(OrderQueries.CREATE)) {
-                statement.setString(1, order.orderId);
-                statement.setString(2, emptyToNull(order.clientKey));
-                statement.setString(3, order.state.name());
-                statement.setString(4, orderJson);
-                statement.setString(5, owner);
-                statement.setLong(6, leaseMs);
-                statement.setString(7, leaseToken);
-
-                Order inserted = readOrder(statement);
-                if (inserted != null) {
-                    return new CreatedOrder(inserted, true, leaseToken);
-                }
-            }
-
-            try (PreparedStatement statement = connection.prepareStatement(OrderQueries.GET_BY_KEY)) {
-                statement.setString(1, order.clientKey);
-                Order existing = readOrder(statement);
-                if (existing == null) {
-                    throw new SQLException("Conflicting order disappeared");
-                }
-                existing.assertSameRequest(order);
-                return new CreatedOrder(existing, false, null);
-            }
-        } catch (SQLException exception) {
-            throw databaseFailure(exception);
-        }
+        Order existing = query(OrderQueries.GET_BY_KEY, key);
+        if (existing == null) throw new StorageException("Conflicting order disappeared", null);
+        existing.assertSameRequest(order);
+        return new CreatedOrder(existing, false, null);
     }
 
     @Override
     public Order get(String orderId) {
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(OrderQueries.GET)) {
-            statement.setString(1, orderId);
-            return readOrder(statement);
-        } catch (SQLException exception) {
-            throw databaseFailure(exception);
-        }
+        return query(OrderQueries.GET, orderId);
     }
 
     @Override
     public boolean save(Order order, String leaseToken, long leaseMs) {
-        String orderJson = Json.write(order);
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(OrderQueries.SAVE)) {
-            statement.setString(1, order.state.name());
-            statement.setString(2, orderJson);
-            statement.setLong(3, leaseMs);
-            statement.setString(4, order.orderId);
-            statement.setString(5, leaseToken);
-
-            int changedRows = statement.executeUpdate();
-            return changedRows == 1;
-        } catch (SQLException exception) {
-            throw databaseFailure(exception);
-        }
+        return jdbc.update(OrderQueries.SAVE, order.state.name(), Json.write(order),
+                leaseMs, order.orderId, leaseToken) == 1;
     }
 
     @Override
     public boolean renewLease(String orderId, String leaseToken, long leaseMs) {
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(OrderQueries.RENEW)) {
-            statement.setLong(1, leaseMs);
-            statement.setString(2, orderId);
-            statement.setString(3, leaseToken);
-
-            int changedRows = statement.executeUpdate();
-            return changedRows == 1;
-        } catch (SQLException exception) {
-            throw databaseFailure(exception);
-        }
+        return jdbc.update(OrderQueries.RENEW, leaseMs, orderId, leaseToken) == 1;
     }
 
     @Override
     public void release(String orderId, String leaseToken) {
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(OrderQueries.RELEASE)) {
-            statement.setString(1, orderId);
-            statement.setString(2, leaseToken);
-            statement.executeUpdate();
-        } catch (SQLException exception) {
-            throw databaseFailure(exception);
-        }
+        jdbc.update(OrderQueries.RELEASE, orderId, leaseToken);
     }
 
     @Override
     public ClaimedOrder claimNext(String owner, long leaseMs, long minAgeMs, Set<String> excludedIds) {
-        String leaseToken = UUID.randomUUID().toString();
-        try (Connection connection = dataSource.getConnection();
-             PreparedStatement statement = connection.prepareStatement(OrderQueries.CLAIM_NEXT)) {
-            Array excluded = connection.createArrayOf("text", excludedIds.toArray(String[]::new));
-            try {
-                statement.setLong(1, minAgeMs);
-                statement.setArray(2, excluded);
-                statement.setString(3, owner);
-                statement.setLong(4, leaseMs);
-                statement.setString(5, leaseToken);
-
-                Order order = readOrder(statement);
-                if (order == null) {
-                    return null;
-                }
-                return new ClaimedOrder(order, leaseToken);
-            } finally {
-                excluded.free();
-            }
-        } catch (SQLException exception) {
-            throw databaseFailure(exception);
-        }
+        String token = UUID.randomUUID().toString();
+        var excluded = new SqlArrayValue("text", excludedIds.toArray());
+        Order order = query(OrderQueries.CLAIM_NEXT, minAgeMs, excluded, owner, leaseMs, token);
+        return order == null ? null : new ClaimedOrder(order, token);
     }
 
-    private Order readOrder(PreparedStatement statement) throws SQLException {
-        try (ResultSet rows = statement.executeQuery()) {
-            if (!rows.next()) {
-                return null;
-            }
-
-            String orderJson = rows.getString("data");
-            try {
-                return Json.MAPPER.readValue(orderJson, Order.class);
-            } catch (IOException exception) {
-                throw new StorageException("Cannot read persisted order", exception);
-            }
-        }
-    }
-
-    private String readSchema() {
-        try (InputStream stream = PostgresOrderStore.class.getResourceAsStream("/order-schema.sql")) {
-            if (stream == null) {
-                throw new IOException("Missing order-schema.sql");
-            }
-            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException exception) {
-            throw new StorageException("Cannot load Order schema", exception);
-        }
-    }
-
-    private String emptyToNull(String value) {
-        if (value == null || value.isEmpty()) {
-            return null;
-        }
-        return value;
-    }
-
-    private StorageException databaseFailure(SQLException exception) {
-        return new StorageException("Order database operation failed", exception);
+    private Order query(String sql, Object... args) {
+        return jdbc.query(sql, rows -> rows.next()
+                ? Json.MAPPER.readValue(rows.getString("data"), Order.class) : null, args);
     }
 }

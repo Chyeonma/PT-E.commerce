@@ -1,6 +1,5 @@
 package vn.ptecommerce.order.infrastructure.persistence;
 
-/** SQL is kept together so store methods can focus on binding and reading data. */
 final class OrderQueries {
     private OrderQueries() {}
 
@@ -14,6 +13,7 @@ final class OrderQueries {
     static final String GET = "SELECT data FROM orders WHERE order_id = ?";
     static final String GET_BY_KEY = "SELECT data FROM orders WHERE client_key = ?";
 
+    // Replica mất quyền xử lý không thể ghi đè kết quả của replica mới.
     static final String SAVE = """
             UPDATE orders
             SET state = ?, data = ?::jsonb, updated_at = now(),
@@ -33,6 +33,7 @@ final class OrderQueries {
             WHERE order_id = ? AND lease_token = ?
             """;
 
+    // SKIP LOCKED giúp các replica bỏ qua đơn đang được replica khác chọn.
     static final String CLAIM_NEXT = """
             WITH candidate AS (
                 SELECT order_id

@@ -1,4 +1,4 @@
-# Order Service — Java 21
+# Order Service — Spring Boot và Java 21
 
 Điều phối lấy giá, giữ hàng, thanh toán, xác nhận và hoàn tiền qua Gateway.
 Order có dự án Maven riêng, độc lập với Payment.
@@ -19,22 +19,30 @@ Từ gốc repo: `npm run start:order`. Chạy toàn hệ thống: `docker compo
 Maven Wrapper và cấu hình Java đều nằm trong thư mục này. Không đặt `DATABASE_URL`
 thì dùng kho bộ nhớ, chỉ dành cho một tiến trình.
 
+Trong PowerShell, từ thư mục `services/order`, có thể chạy riêng Order để xem `/health`.
+Cần Gateway và các dịch vụ liên quan để xử lý trọn vẹn một đơn.
+
+```powershell
+.\mvnw.cmd package
+$env:PORT = "3003"
+java -jar target/order-service.jar
+# Mở cửa sổ PowerShell thứ hai
+Invoke-RestMethod http://localhost:3003/health
+```
+
 ## Đọc code
 
-Các lớp nằm trong `src/main/java/vn/ptecommerce/order/`. Đọc theo thứ tự:
+1. [OrderWorkflow.nextStep()](src/main/java/vn/ptecommerce/order/application/OrderWorkflow.java) chọn bước tiếp theo theo trạng thái đơn. Bắt đầu từ `CREATED` và đọc lần lượt các nhánh `case`.
+2. [OrderOrchestrator.drive()](src/main/java/vn/ptecommerce/order/application/OrderOrchestrator.java) gọi `nextStep()` và lưu đơn sau mỗi bước. `WAIT` cho biết cần thử lại sau.
+3. [GatewayOrderClients.charge()](src/main/java/vn/ptecommerce/order/infrastructure/http/GatewayOrderClients.java) gửi khóa `<orderId>:pay` qua Gateway. Xem [cách Payment chống thu tiền lặp](../../docs/Nguoi3-Order-Payment.md#đọc-nhanh-theo-đề-bài).
+4. [OrderReconciler.runOnce()](src/main/java/vn/ptecommerce/order/application/OrderReconciler.java) nhận đơn còn dở và gọi lại `drive()`. `OrderLease` gia hạn quyền xử lý để hai bản sao tránh ghi đè kết quả của nhau.
 
-1. `domain/OrderState.java`: các trạng thái và chuyển tiếp hợp lệ.
-2. `application/OrderWorkflow.java`: từng bước lấy giá, giữ hàng, thanh toán, xác nhận và hoàn tiền.
-3. `application/OrderOrchestrator.java`: tạo đơn và lưu kết quả sau mỗi bước.
-4. `application/OrderLease.java`, `OrderReconciler.java`: gia hạn quyền xử lý và tiếp tục đơn còn dở.
-5. `api/OrderHttpServer.java`: route HTTP, mã lỗi; `OrderResponse` chỉ chứa dữ liệu công khai.
-6. `infrastructure/http/GatewayOrderClients.java`: gọi dịch vụ và đọc phản hồi chính xác.
-7. `infrastructure/persistence/OrderQueries.java`, `PostgresOrderStore.java`: câu SQL và thao tác JDBC.
-8. `OrderApplication.java`: đọc cấu hình, nối các thành phần, đăng ký Registry và đóng tài nguyên.
+### Phần hỗ trợ
 
-Đơn được lưu sau mỗi bước. Mỗi lượt xử lý có token lease riêng; heartbeat chạy trong
-lúc chờ dịch vụ khác. Snapshot đọc từ Store là bản sao, giúp tác vụ cũ không tự sửa
-dữ liệu đã lưu. Các lời gọi nghiệp vụ chạy tuần tự; HTTP và SQL nằm ngoài workflow.
+- `OrderApplication` khởi động Spring Boot. Spring tạo `OrderOrchestrator` qua `@Service` và `OrderReconciler` qua `@Component`. `OrderConfiguration` cấu hình client gọi Gateway và lịch chạy.
+- `OrderController` nhận yêu cầu tạo và xem đơn. `ApiAdvice` xử lý lỗi. `OrderResponse` loại token khỏi phản hồi.
+- `RegistryConfiguration` tạo mã bản sao. `RegistryClient` đăng ký cổng thực tế của Tomcat, gửi heartbeat định kỳ và hủy đăng ký khi tắt.
+- `StorageConfiguration` chọn kho bộ nhớ hoặc PostgreSQL. `PostgresOrderStore` dùng `JdbcTemplate` chạy SQL trong `OrderQueries`.
 
 ## API và dữ liệu cũ
 
