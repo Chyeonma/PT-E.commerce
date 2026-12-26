@@ -19,6 +19,11 @@ docker compose down
 Khi hệ thống đang chạy, mở [Demo Console](http://127.0.0.1:4100) để tạo đơn, gửi lại
 cùng khóa và kiểm tra sổ cái. Xem [hướng dẫn thử các tình huống lỗi](services/demo-console/README.md).
 
+Ngoài ra có thể mở song song bộ đôi giao diện trình diễn thương mại điện tử:
+- **Web 1 — Sàn E-Commerce PT-Mall**: [http://127.0.0.1:4200](http://127.0.0.1:4200) (mua sắm, báo giá giỏ hàng, giữ chỗ Soft-State TTL đếm ngược, tranh mua Flash Sale sản phẩm cuối, đặt hàng Saga và Kênh Người Bán đổi giá/kho).
+- **Web 2 — System Step Visualizer**: [http://127.0.0.1:4201](http://127.0.0.1:4201) (hiển thị trực tiếp từng bước bên Web 1 đang nằm ở tầng và bản sao nào của hệ thống).
+- Hoặc chạy nhanh không cần Docker bằng `npm run demo:web` — xem [hướng dẫn chi tiết](services/ecommerce-demo/README.md).
+
 Gateway ở cổng **8080**, Registry ở **4000**. Inventory, Pricing, Order và Payment
 mỗi dịch vụ có hai bản sao; cổng backend chỉ dùng trong mạng Compose.
 

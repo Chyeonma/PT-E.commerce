@@ -4,6 +4,27 @@
 #   docker compose up -d --scale inventory-service=3     # thêm bản sao Inventory
 #
 services:
+  ecommerce-demo:
+    build:
+      context: .
+      dockerfile: services/ecommerce-demo/Dockerfile
+    environment:
+      DEMO_HOST: 0.0.0.0
+      STOREFRONT_PORT: 4200
+      MONITOR_PORT: 4201
+      STOREFRONT_PUBLIC_URL: http://127.0.0.1:4200
+      MONITOR_PUBLIC_URL: http://127.0.0.1:4201
+      GATEWAY_URL: http://gateway:8080
+      REGISTRY_URL: http://registry:4000
+      UPSTREAM_EVENTS_URL: http://demo-console:4100/api/events
+    ports:
+      - "127.0.0.1:4200:4200"
+      - "127.0.0.1:4201:4201"
+    depends_on:
+      - gateway
+      - registry
+      - demo-console
+
   demo-console:
     build:
       context: .

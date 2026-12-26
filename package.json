@@ -15,6 +15,8 @@
     "start:payment": "sh scripts/start-payment.sh",
     "start:order": "sh scripts/start-order.sh",
     "start:console": "node services/demo-console/server.js",
+    "start:ecommerce-demo": "node services/ecommerce-demo/index.js",
+    "demo:web": "node scripts/start-demo-web.js",
     "demo:registry": "sh scripts/demo-registry.sh",
     "demo:inventory": "sh scripts/demo-inventory.sh",
     "demo:order": "sh scripts/demo-order.sh"

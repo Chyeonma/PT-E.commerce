@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PT-Mall · Sàn Thương Mại Điện Tử Công Nghệ</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="topbar">
+    <div class="container topbar-inner">
+      <span>⚡ Hệ thống Phân tán SOA · Định giá &amp; Tồn kho Nhân bản (Soft-State TTL + Shared FileStore)</span>
+      <div class="topbar-right">
+        <span id="live-badge" class="live-pill">● Đang kết nối</span>
+        <a id="open-monitor-top" class="monitor-link" href="http://127.0.0.1:4201" target="_blank" rel="noopener">
+          🖥️ Mở Web 2: Xem bước hệ thống ↗
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-wrap">
+        <div class="brand-logo" aria-hidden="true">PT</div>
+        <div>
+          <strong class="brand-name">PT-Mall</strong>
+          <span class="brand-sub">Sàn Công Nghệ Chính Hãng</span>
+        </div>
+      </div>
+
+      <div class="search-box" id="search-wrap">
+        <input id="search-input" type="search" placeholder="Tìm bàn phím, màn hình, GPU hoặc mã SKU (P1, P_LAST...)" aria-label="Tìm kiếm sản phẩm">
+      </div>
+
+      <nav class="mode-switch" aria-label="Chế độ giao diện">
+        <button id="tab-shop" class="mode-btn active" type="button">🛍️ Mua sắm</button>
+        <button id="tab-seller" class="mode-btn" type="button">🏪 Kênh Người Bán</button>
+      </nav>
+
+      <div class="header-actions">
+        <button id="btn-sync" class="ghost-btn" type="button" title="Gọi lại Pricing & Inventory qua API Gateway">
+          ↻ Đồng bộ
+        </button>
+        <button id="btn-cart-toggle" class="cart-btn" type="button">
+          🛒 Giỏ hàng <span id="cart-count" class="cart-badge">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-layout">
+    <!-- ==================== TAB 1: CUSTOMER STOREFRONT ==================== -->
+    <section id="view-shop">
+      <!-- Flash Sale Last-Item Concurrency Banner -->
+      <section class="flash-banner" aria-label="Flash Sale sản phẩm cuối cùng">
+        <div class="flash-info">
+          <div class="flash-tags">
+            <span class="tag-hot">🔥 FLASH SALE · 1 SUẤT DUY NHẤT</span>
+            <span class="tag-soa">Minh chứng chống bán lố (Atomic FileStore Lock)</span>
+          </div>
+          <h2>Tranh mua sản phẩm giới hạn <span id="flash-product-name">Limited Edition GPU (P_LAST)</span></h2>
+          <p>
+            Hai khách hàng cùng bấm giữ sản phẩm cuối cùng tại cùng một thời điểm qua API Gateway (Round-Robin tới các bản sao
+            <code>inventory-service</code>). Khóa nguyên tử sẽ chỉ cho phép <strong>1 khách giữ thành công</strong>.
+          </p>
+          <div class="flash-stats">
+            <div><small>Giá Flash Sale</small><strong id="flash-price">—</strong></div>
+            <div><small>Khả dụng</small><strong id="flash-available">—</strong></div>
+            <div><small>Đang giữ chỗ</small><strong id="flash-reserved">—</strong></div>
+            <div><small>Đã bán</small><strong id="flash-sold">—</strong></div>
+          </div>
+        </div>
+
+        <div class="flash-controls">
+          <div class="flash-select-row">
+            <label for="flash-sku">Sản phẩm thử tranh chấp</label>
+            <select id="flash-sku"></select>
+          </div>
+          <div class="flash-btn-row">
+            <button id="btn-prep-last" class="secondary-btn" type="button">
+              🎯 Đặt tồn khả dụng = 1
+            </button>
+            <button id="btn-run-race" class="accent-btn" type="button">
+              ⚡ 2 Khách bấm Mua cùng lúc
+            </button>
+          </div>
+          <div id="race-result" class="race-result" hidden></div>
+        </div>
+      </section>
+
+      <!-- Active Soft-State TTL Reservations -->
+      <section id="active-holds-section" class="holds-panel" hidden>
+        <div class="section-head">
+          <div>
+            <h3>⏳ Phiếu giữ chỗ tạm thời của tôi (Soft-State TTL)</h3>
+            <p class="muted">Lượng hàng đang được khóa tạm trong kho. Khi hết đếm ngược TTL mà chưa xác nhận, kho sẽ tự động thu hồi về Khả dụng.</p>
+          </div>
+        </div>
+        <div id="active-holds-list" class="holds-grid"></div>
+      </section>
+
+      <!-- Filter Bar & Catalog Grid -->
+      <div class="catalog-toolbar">
+        <div class="filter-chips" role="group" aria-label="Bộ lọc sản phẩm">
+          <button class="chip active" data-filter="all" type="button">Tất cả sản phẩm</button>
+          <button class="chip" data-filter="available" type="button">Còn hàng</button>
+          <button class="chip" data-filter="low" type="button">Sắp hết (≤ 3)</button>
+          <button class="chip" data-filter="reserved" type="button">Đang có khách giữ chỗ</button>
+        </div>
+        <div class="ttl-picker">
+          <label for="quick-ttl">Thời hạn giữ chỗ (TTL):</label>
+          <select id="quick-ttl">
+            <option value="10">10 giây (Demo hết hạn nhanh)</option>
+            <option value="30" selected>30 giây (Tiêu chuẩn)</option>
+            <option value="60">60 giây</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="product-grid" class="product-grid" aria-live="polite"></div>
+
+      <!-- Recent Orders Section -->
+      <section id="orders-section" class="orders-panel" hidden>
+        <div class="section-head">
+          <div>
+            <h3>📦 Đơn hàng đã đặt trong phiên</h3>
+            <p class="muted">Theo dõi kết quả điều phối Saga (Order → Pricing → Inventory → Payment → Confirm) và thử gửi lại cùng Idempotency-Key.</p>
+          </div>
+        </div>
+        <div id="orders-list" class="orders-list"></div>
+      </section>
+    </section>
+
+    <!-- ==================== TAB 2: SELLER CENTER (NGƯỜI 2) ==================== -->
+    <section id="view-seller" hidden>
+      <div class="seller-hero">
+        <div>
+          <span class="tag-soa">Phân hệ Người 2 · Pricing Service &amp; Inventory Service</span>
+          <h2>🏪 Kênh Người Bán — Quản trị Định giá &amp; Kho hàng</h2>
+          <p>Mọi thay đổi giá (<code>PUT /pricing/prices/:sku</code>) và tồn kho (<code>PUT /inventory/stock/:sku</code>) đi qua API Gateway và đồng bộ tức thì giữa mọi bản sao qua <code>FileStore</code>.</p>
+        </div>
+        <a id="open-monitor-seller" class="primary-btn link-btn" href="http://127.0.0.1:4201" target="_blank" rel="noopener">
+          🖥️ Quan sát trên Web 2 ↗
+        </a>
+      </div>
+
+      <div class="seller-grid">
+        <section class="card">
+          <h3>Danh sách Sản phẩm — Chỉnh Giá &amp; Tồn kho trực tiếp</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Tên sản phẩm</th>
+                  <th>Khả dụng / Tồn / Giữ / Đã bán</th>
+                  <th>Đơn giá (VND)</th>
+                  <th>Tổng tồn kho (onHand)</th>
+                </tr>
+              </thead>
+              <tbody id="seller-products-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>➕ Đăng bán sản phẩm mới lên sàn</h3>
+          <form id="add-product-form" class="add-product-form">
+            <label>Mã SKU
+              <input id="new-sku" required pattern="[A-Za-z0-9_-]{1,32}" placeholder="VD: P5_HEADSET">
+            </label>
+            <label>Tên hiển thị
+              <input id="new-name" required maxlength="80" placeholder="VD: Wireless ANC Headset">
+            </label>
+            <label>Đơn giá (VND)
+              <input id="new-price" type="number" min="1000" step="1000" value="1250000" required>
+            </label>
+            <label>Tồn kho ban đầu
+              <input id="new-stock" type="number" min="0" step="1" value="8" required>
+            </label>
+            <button class="primary-btn" type="submit">Tạo giá &amp; Nhập kho qua Gateway</button>
+          </form>
+        </section>
+      </div>
+
+      <section class="card seller-reservations-card">
+        <div class="section-head">
+          <div>
+            <h3>📋 Sổ theo dõi các phiên giữ hàng Soft-State (<code>GET /inventory/reservations</code>)</h3>
+            <p class="muted">Quan sát vòng đời trạng thái <code>RESERVED/ACTIVE → CONFIRMED | RELEASED | EXPIRED</code> trên toàn bộ kho.</p>
+          </div>
+          <div class="row-gap">
+            <select id="res-status-filter" aria-label="Lọc trạng thái giữ hàng">
+              <option value="">Tất cả trạng thái</option>
+              <option value="ACTIVE">Đang giữ (ACTIVE)</option>
+              <option value="CONFIRMED">Đã xác nhận bán (CONFIRMED)</option>
+              <option value="RELEASED">Đã hủy giữ (RELEASED)</option>
+              <option value="EXPIRED">Đã hết hạn TTL (EXPIRED)</option>
+            </select>
+            <button id="btn-refresh-res" class="ghost-btn" type="button">↻ Tra cứu qua Gateway</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Mã giữ hàng</th>
+                <th>Mã đơn</th>
+                <th>Sản phẩm &amp; SL</th>
+                <th>Trạng thái</th>
+                <th>Thời hạn TTL</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="seller-reservations-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <!-- ==================== SLIDE-OVER SHOPPING CART ==================== -->
+  <div id="cart-backdrop" class="backdrop" hidden></div>
+  <aside id="cart-drawer" class="cart-drawer" aria-label="Giỏ hàng và Thanh toán" hidden>
+    <div class="drawer-head">
+      <h2>🛒 Giỏ hàng của bạn</h2>
+      <button id="btn-cart-close" class="icon-close" type="button" aria-label="Đóng giỏ hàng">×</button>
+    </div>
+
+    <div id="cart-items" class="cart-items"></div>
+
+    <div class="cart-summary">
+      <div class="quote-box">
+        <div class="quote-row">
+          <span>Tạm tính tại trình duyệt</span>
+          <strong id="cart-local-total">0 ₫</strong>
+        </div>
+        <div class="quote-row server-quote-row">
+          <span>Báo giá Pricing Service (<code>/pricing/quote</code>)</span>
+          <strong id="cart-server-total">—</strong>
+        </div>
+        <small id="quote-replica-note" class="muted">Thêm sản phẩm rồi bấm Báo giá để kiểm chứng bản sao Pricing.</small>
+        <button id="btn-quote-cart" class="ghost-btn full-btn" type="button">
+          🏷️ Gọi Pricing Service Báo giá giỏ hàng
+        </button>
+      </div>
+
+      <div class="checkout-section">
+        <h3>1️⃣ Chức năng Người 2: Giữ hàng tạm thời (Soft-State TTL)</h3>
+        <p class="fine-note">Giữ nguyên tử toàn bộ giỏ hàng bằng <code>POST /inventory/reservations</code> kèm <code>Idempotency-Key</code>. Chưa trừ tiền.</p>
+        <button id="btn-hold-cart" class="secondary-btn full-btn" type="button">
+          ⏳ Giữ chỗ cả giỏ hàng theo TTL
+        </button>
+      </div>
+
+      <div class="checkout-section">
+        <h3>2️⃣ Đặt hàng &amp; Thanh toán trọn gói (Full Saga)</h3>
+        <label class="field-label">Tài khoản khách hàng
+          <input id="checkout-customer" value="khach_ptit_01" maxlength="60">
+        </label>
+        <label class="field-label">Phương thức &amp; kịch bản thanh toán
+          <select id="checkout-scenario">
+            <option value="ok">💳 Thẻ Visa/Mastercard hợp lệ (tok_ok)</option>
+            <option value="declined">🚫 Thẻ bị từ chối → Tự động nhả kho (tok_declined)</option>
+            <option value="lost_client">📡 Rớt mạng tại Client → Để thử Gửi lại cùng khóa</option>
+            <option value="lost_response">⚠️ Payment mất phản hồi lần đầu (cần ENABLE_FAULTS=1)</option>
+          </select>
+        </label>
+        <button id="btn-checkout-order" class="primary-btn full-btn" type="button">
+          ✅ Đặt mua &amp; Thanh toán ngay (POST /orders)
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Live Floating Action Toast linked to Web 2 -->
+  <div id="toast-bar" class="toast-bar" hidden>
+    <div class="toast-content">
+      <span id="toast-icon" class="toast-dot"></span>
+      <div class="toast-text">
+        <strong id="toast-title"></strong>
+        <span id="toast-detail"></span>
+      </div>
+    </div>
+    <a id="toast-monitor-link" class="toast-action" href="http://127.0.0.1:4201" target="_blank" rel="noopener">
+      Xem bước trên Web 2 ↗
+    </a>
+  </div>
+</body>
+</html>

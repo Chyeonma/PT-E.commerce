@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>System Step Visualizer · Giám sát Luồng Hệ thống Phân tán</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="mon-header">
+    <div class="mon-wrap header-row">
+      <div class="mon-brand">
+        <span class="pulse-logo" aria-hidden="true"></span>
+        <div>
+          <strong>System Step Visualizer</strong>
+          <small>Theo dõi trực tiếp thao tác từ Web 1 đang ở phần nào của Hệ thống Phân tán</small>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <span id="sse-status" class="sse-pill">● Đang kết nối SSE</span>
+        <label class="pace-toggle" title="Chạy hiệu ứng từng bước để dễ quan sát khi thuyết trình">
+          <input id="chk-slowmo" type="checkbox" checked>
+          <span>🎬 Chạy từng bước (550ms)</span>
+        </label>
+        <button id="btn-refresh-topo" class="ctrl-btn" type="button">↻ Cập nhật Topology</button>
+        <a id="open-storefront" class="store-link" href="http://127.0.0.1:4200" target="_blank" rel="noopener">
+          🛍️ Mở Web 1: Sàn PT-Mall ↗
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="mon-wrap">
+    <!-- ==================== SPOTLIGHT: CURRENT ACTIVE STEP ==================== -->
+    <section class="spotlight-panel" aria-label="Bước hiện tại trong hệ thống">
+      <div class="spotlight-top">
+        <div>
+          <div class="eyebrow">📍 VỊ TRÍ HIỆN TẠI CỦA THAO TÁC TỪ WEB 1</div>
+          <h1 id="flow-title">Đang chờ thao tác từ Sàn E-Commerce (Web 1)...</h1>
+          <p id="flow-summary" class="flow-summary">Hãy mở Web 1 bên cạnh và thử Báo giá, Giữ chỗ TTL, Tranh mua Flash Sale hoặc Đổi giá/kho để thấy luồng đi qua từng tầng.</p>
+        </div>
+
+        <div class="spotlight-meta">
+          <div id="flow-badges" class="badge-row"></div>
+          <div class="step-nav">
+            <button id="btn-prev-step" class="ctrl-btn" type="button" disabled>◀ Bước trước</button>
+            <button id="btn-replay-steps" class="ctrl-btn primary" type="button" disabled>▶ Phát lại hành trình</button>
+            <button id="btn-next-step" class="ctrl-btn" type="button" disabled>Bước tiếp ▶</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Parallel Race Switcher (shown when comparing Khách A vs Khách B) -->
+      <div id="race-switcher" class="race-switcher" hidden></div>
+
+      <!-- Horizontal Step Pipeline -->
+      <div id="step-pipeline" class="step-pipeline"></div>
+
+      <!-- Current Step Deep Explanation Box -->
+      <div id="active-step-card" class="active-step-card" hidden>
+        <div class="step-card-head">
+          <span id="active-step-owner" class="owner-tag"></span>
+          <strong id="active-step-title"></strong>
+          <span id="active-step-state" class="state-tag"></span>
+        </div>
+        <p id="active-step-detail"></p>
+      </div>
+    </section>
+
+    <!-- ==================== ARCHITECTURE MAP + LIVE SIDEBAR ==================== -->
+    <div class="workspace-grid">
+      <!-- LEFT: 4-TIER DISTRIBUTED SYSTEM ARCHITECTURE DIAGRAM -->
+      <section class="arch-board" aria-label="Sơ đồ kiến trúc hệ thống">
+        <!-- TIER 1: CLIENT -->
+        <div class="tier-box tier-client">
+          <div class="tier-header">
+            <span class="tier-label">TẦNG 1 · CLIENT PRESENTATION</span>
+            <small>Giao diện người dùng thương mại điện tử</small>
+          </div>
+          <article id="node-client" class="sys-node">
+            <div class="node-head">
+              <strong>🛍️ Web 1 — Sàn E-Commerce PT-Mall (<code>:4200</code>)</strong>
+              <span class="here-tag">📍 ĐANG Ở ĐÂY</span>
+            </div>
+            <p id="node-client-info" class="node-meta">Khởi tạo HTTP Request, đính kèm X-Request-Id &amp; Idempotency-Key</p>
+          </article>
+        </div>
+
+        <div class="flow-arrow" aria-hidden="true">▼ HTTP REST / JSON ▼</div>
+
+        <!-- TIER 2: ACCESS INFRASTRUCTURE (NGƯỜI 1) -->
+        <div class="tier-box tier-person1">
+          <div class="tier-header">
+            <span class="tier-label">TẦNG 2 · HẠ TẦNG TRUY CẬP &amp; KHÁM PHÁ DỊCH VỤ · NGƯỜI 1</span>
+            <small>Định tuyến 2 bước, Cân bằng tải Round-Robin &amp; Soft-State Heartbeat</small>
+          </div>
+          <div class="two-col">
+            <article id="node-gateway" class="sys-node">
+              <div class="node-head">
+                <strong>🔀 API Gateway (<code>:8080</code>)</strong>
+                <span class="here-tag">📍 ĐANG Ở ĐÂY</span>
+              </div>
+              <p id="node-gateway-status" class="node-meta">Đang kiểm tra trạng thái...</p>
+              <div id="node-gateway-routes" class="chip-list"></div>
+            </article>
+
+            <article id="node-registry" class="sys-node">
+              <div class="node-head">
+                <strong>📒 Service Registry / UDDI-Lite (<code>:4000</code>)</strong>
+                <span class="here-tag">📍 ĐANG Ở ĐÂY</span>
+              </div>
+              <p id="node-registry-status" class="node-meta">Đang đọc danh bạ bản sao...</p>
+              <div id="node-registry-summary" class="chip-list"></div>
+            </article>
+          </div>
+        </div>
+
+        <div class="flow-arrow" aria-hidden="true">▼ Round-Robin Phân tải tới Bản sao Dịch vụ ▼</div>
+
+        <!-- TIER 3: PRICING & INVENTORY (NGƯỜI 2 - HIGHLIGHTED) -->
+        <div class="tier-box tier-person2">
+          <div class="tier-header">
+            <span class="tier-label">TẦNG 3A · ĐỊNH GIÁ &amp; TỒN KHO NHÂN BẢN STATELESS · NGƯỜI 2</span>
+            <small>Kiến trúc 5 tầng · Soft-State TTL Reservation Cache · Đồng bộ khóa nguyên tử FileStore</small>
+          </div>
+
+          <div class="two-col">
+            <article id="node-pricing" class="sys-node">
+              <div class="node-head">
+                <strong>🏷️ Pricing Service (Stateless Replicas)</strong>
+                <span class="here-tag">📍 ĐANG Ở ĐÂY</span>
+              </div>
+              <p class="node-meta">Tra cứu giá, báo giá giỏ hàng (<code>/pricing/quote</code>), cập nhật giá</p>
+              <div id="replicas-pricing" class="replica-list"></div>
+            </article>
+
+            <article id="node-inventory" class="sys-node">
+              <div class="node-head">
+                <strong>📦 Inventory Service (Stateless Replicas + TTL)</strong>
+                <span class="here-tag">📍 ĐANG Ở ĐÂY</span>
+              </div>
+              <p class="node-meta">Giữ hàng có TTL, Confirm trừ kho, Release nhả hàng, quét hết hạn tự động</p>
+              <div id="replicas-inventory" class="replica-list"></div>
+            </article>
+          </div>
+
+          <!-- 5-Layer Internal Pipeline inside Người 2 Services -->
+          <article id="node-layers" class="sys-node layers-node">
+            <div class="node-head">
+              <strong id="layers-heading">🧩 Kiến trúc 5 Tầng Nội Bộ (Pricing &amp; Inventory Modules)</strong>
+              <span class="here-tag">📍 ĐANG Ở ĐÂY</span>
+            </div>
+            <div id="layers-pipeline" class="layers-pipeline">
+              <div class="layer-box" data-layer="config">
+                <small>Tầng 1</small>
+                <strong>config/</strong>
+                <span>Biến môi trường &amp; Seed</span>
+              </div>
+              <div class="layer-box" data-layer="api">
+                <small>Tầng 2</small>
+                <strong>api/</strong>
+                <span>HTTP Router &amp; Server</span>
+              </div>
+              <div class="layer-box" data-layer="application">
+                <small>Tầng 3</small>
+                <strong>application/</strong>
+                <span>Use-case Orchestration</span>
+              </div>
+              <div class="layer-box" data-layer="domain">
+                <small>Tầng 4</small>
+                <strong>domain/</strong>
+                <span>Luật giá, Tồn kho &amp; TTL</span>
+              </div>
+              <div class="layer-box" data-layer="infrastructure">
+                <small>Tầng 5</small>
+                <strong>infrastructure/</strong>
+                <span>Repository &amp; Telemetry</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Shared Volume FileStore -->
+          <article id="node-filestore" class="sys-node storage-node">
+            <div class="node-head">
+              <strong>🗄️ Shared Volume <code>FileStore</code> (<code>/data/pricing.json</code> &amp; <code>/data/inventory.json</code>)</strong>
+              <span class="here-tag">📍 ĐANG Ở ĐÂY</span>
+            </div>
+            <p class="node-meta">
+              Khóa độc quyền liên tiến trình <code>fs.mkdirSync(*.lock)</code> + Quét TTL trước giao dịch + Ghi nguyên tử <code>tmp → rename</code> chống bán lố giữa các bản sao.
+            </p>
+            <div id="filestore-snapshot" class="chip-list"></div>
+          </article>
+        </div>
+
+        <!-- TIER 4: ORDER & PAYMENT SAGA (NGƯỜI 3) -->
+        <div class="tier-box tier-person3">
+          <div class="tier-header">
+            <span class="tier-label">TẦNG 3B · ĐIỀU PHỐI ĐƠN HÀNG SAGA &amp; THANH TOÁN LŨY ĐẲNG · NGƯỜI 3</span>
+            <small>Kích hoạt khi khách bấm "Đặt mua &amp; Thanh toán ngay (POST /orders)" trên Web 1</small>
+          </div>
+          <div class="three-col">
+            <article id="node-order" class="sys-node">
+              <div class="node-head">
+                <strong>📋 Order Orchestrator</strong>
+                <span class="here-tag">📍 ĐANG Ở ĐÂY</span>
+              </div>
+              <p class="node-meta">Điều phối Giá → Giữ kho → Thu tiền → Confirm / Hoàn tiền</p>
+              <div id="replicas-order" class="replica-list"></div>
+            </article>
+
+            <article id="node-payment" class="sys-node">
+              <div class="node-head">
+                <strong>💳 Payment Service</strong>
+                <span class="here-tag">📍 ĐANG Ở ĐÂY</span>
+              </div>
+              <p class="node-meta">Chống trừ tiền hai lần bằng khóa <code>&lt;orderId&gt;:pay</code></p>
+              <div id="replicas-payment" class="replica-list"></div>
+            </article>
+
+            <article id="node-postgres" class="sys-node storage-node">
+              <div class="node-head">
+                <strong>🐘 PostgreSQL</strong>
+                <span class="here-tag">📍 ĐANG Ở ĐÂY</span>
+              </div>
+              <p class="node-meta">Lưu bảng <code>orders</code>, <code>payments</code> &amp; sổ cái <code>payment_ledger</code></p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT SIDEBAR: SOFT-STATE TTL WATCHER & ACTION HISTORY -->
+      <aside class="side-column">
+        <section class="side-panel">
+          <div class="side-head">
+            <h2>⏳ Bộ nhớ đệm Giữ hàng TTL trực tiếp</h2>
+            <span id="active-ttl-count" class="count-pill">0</span>
+          </div>
+          <p class="side-note">Các bản ghi <code>RESERVED / ACTIVE</code> đang khóa kho tạm thời trong <code>FileStore</code>:</p>
+          <div id="ttl-watch-list" class="ttl-watch-list"></div>
+        </section>
+
+        <section class="side-panel">
+          <div class="side-head">
+            <h2>📜 Lịch sử thao tác từ Web 1</h2>
+            <span id="flows-count" class="count-pill">0</span>
+          </div>
+          <p class="side-note">Bấm vào bất kỳ thao tác nào bên dưới để chiếu lại đường đi của nó trên sơ đồ:</p>
+          <div id="flow-history-list" class="flow-history-list"></div>
+        </section>
+
+        <section class="side-panel">
+          <div class="side-head">
+            <h2>📡 Sự kiện nội bộ Microservices</h2>
+          </div>
+          <ol id="raw-events-list" class="raw-events-list"></ol>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
