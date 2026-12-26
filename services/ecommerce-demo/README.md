@@ -35,3 +35,13 @@ npm run demo:web
 ```
 
 Lệnh này tự kiểm tra: nếu hệ thống Docker Compose đang chạy ở cổng `8080`/`4000` thì kết nối trực tiếp vào đó; nếu chưa chạy thì tự khởi động ngay trên máy gồm `Registry (:4000)`, `Gateway (:8080)`, **2 bản sao `Pricing`**, **2 bản sao `Inventory`** dùng chung `FileStore`, cùng `Order` & `Payment` (nếu đã build JAR Java), rồi mở sẵn Web 1 (`:4200`) và Web 2 (`:4201`).
+
+## Nhật ký đơn hàng
+
+Mở [Sơ đồ xử lý](http://127.0.0.1:4201/) cạnh cửa hàng. Mỗi thao tác trên PT-Mall tô cam dòng tương ứng. Bấm vào một dòng để xem lần thực hiện gần nhất. Nếu chưa có dữ liệu, trang ghi rõ đây là hướng dẫn.
+
+- Chọn biểu tượng lịch sử ở đầu giỏ hàng để [xem các đơn đã đặt](http://127.0.0.1:4201/?orders=1#history). Tìm theo mã đơn, mã phiên hoặc SKU, lọc giá trị tối thiểu và sắp xếp theo số tiền. Mỗi mã đơn xuất hiện một lần trong bộ lọc này. Chọn **Tất cả thao tác** để xem từng lần gửi lại.
+- Chọn một thẻ để đọc giải thích. **Phát lại** chỉ di chuyển qua các bước đã ghi. **Theo dõi trực tiếp** quay về thao tác mới nhất. Mở [màn hình hệ thống](http://127.0.0.1:4201/system) để xem các bản sao, thời hạn giữ hàng và FileStore.
+- **Tải nhật ký JSON** xuất thao tác đã chọn, trạng thái đơn, các sự kiện nhận được và phần giải thích. Sơ đồ diễn giải luồng xử lý theo phản hồi API. Nhật ký ghi thời gian từ lịch sử Order và thời điểm hệ thống nhận sự kiện. Các dịch vụ gửi sự kiện bất đồng bộ nên sự kiện có thể đến muộn hoặc thiếu khi mất kết nối.
+
+Khi chạy bằng Node, lịch sử nằm trong `data/pt-mall-history.jsonl`. Biến `DEMO_HISTORY_FILE` cho phép đổi đường dẫn. Docker Compose dùng volume `demo-history`. Mỗi lần cập nhật bổ sung một bản ghi cùng mã luồng. Giao diện đọc phiên bản mới nhất. Tệp này phục vụ demo cục bộ và chưa tự xoay vòng. Khởi động lại bản demo độc lập vẫn giữ nhật ký, nhưng tạo lại kho và dữ liệu giao dịch tạm.

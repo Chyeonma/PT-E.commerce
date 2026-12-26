@@ -11,7 +11,7 @@ class FileInventoryRepository {
     filePath = process.env.INVENTORY_DATA_FILE || path.join(process.cwd(), 'data', 'inventory.json'),
     seedStock = DEFAULT_STOCK,
     now = () => Date.now(),
-    onExpired = (expiredIds) => publishInventoryExpired(expiredIds.length),
+    onExpired = publishInventoryExpired,
   } = {}) {
     this.now = now;
     this.seedStock = seedStock;

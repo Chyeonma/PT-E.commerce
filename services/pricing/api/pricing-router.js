@@ -45,7 +45,7 @@ function createPricingHandler({
       if (req.method === 'PUT' && normalized.length === 2 && normalized[0] === 'prices') {
         const body = await readJson(req);
         const updated = await store.upsertPrice(normalized[1], body);
-        publishPriceUpdated({ instanceId, sku: updated.productId });
+        publishPriceUpdated({ instanceId, sku: updated.productId, requestId: req.headers['x-request-id'] });
         logger.log(`[${instanceId}] updated price ${updated.productId} -> ${updated.unitPrice} ${updated.currency}`);
         return sendJson(res, 200, { service: 'pricing-service', instanceId, ...updated });
       }

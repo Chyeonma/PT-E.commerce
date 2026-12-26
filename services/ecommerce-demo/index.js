@@ -17,6 +17,7 @@ if (require.main === module) {
     registryUrl,
     storefrontPublicUrl,
     monitorPublicUrl,
+    historyFile: process.env.DEMO_HISTORY_FILE || 'data/pt-mall-history.jsonl',
   });
 
   if (upstreamEventsUrl) {
@@ -30,8 +31,8 @@ if (require.main === module) {
     console.log(`[Web 2 - System Step Visualizer]  http://127.0.0.1:${monitorPort}`);
   });
 
-  const shutdown = () => {
-    hub.close();
+  const shutdown = async () => {
+    await hub.close();
     storefrontServer.close();
     monitorServer.close();
     process.exit(0);

@@ -2,14 +2,14 @@
 
 const { publish } = require('../../../packages/service-kit/demo-events');
 
-function publishInventoryExpired(count) {
-  if (count > 0) {
-    publish('inventory.expired', { count });
+function publishInventoryExpired(expiredIds) {
+  for (const reservationId of expiredIds) {
+    publish('inventory.expired', { count: 1, reservationId });
   }
 }
 
-function publishStockUpdated({ instanceId, sku }) {
-  publish('inventory.updated', { instanceId, sku });
+function publishStockUpdated({ instanceId, sku, requestId }) {
+  publish('inventory.updated', { instanceId, sku, requestId });
 }
 
 function buildReservationEventPayload(instanceId, result) {

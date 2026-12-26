@@ -3,290 +3,204 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PT-Mall · Sàn Thương Mại Điện Tử Công Nghệ</title>
+  <title>PT-Mall · Sàn thương mại điện tử công nghệ</title>
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <div class="topbar">
-    <div class="container topbar-inner">
-      <span>⚡ Hệ thống Phân tán SOA · Định giá &amp; Tồn kho Nhân bản (Soft-State TTL + Shared FileStore)</span>
-      <div class="topbar-right">
-        <span id="live-badge" class="live-pill">● Đang kết nối</span>
-        <a id="open-monitor-top" class="monitor-link" href="http://127.0.0.1:4201" target="_blank" rel="noopener">
-          🖥️ Mở Web 2: Xem bước hệ thống ↗
-        </a>
-      </div>
-    </div>
-  </div>
-
   <header class="site-header">
     <div class="container header-inner">
-      <div class="brand-wrap">
-        <div class="brand-logo" aria-hidden="true">PT</div>
-        <div>
-          <strong class="brand-name">PT-Mall</strong>
-          <span class="brand-sub">Sàn Công Nghệ Chính Hãng</span>
-        </div>
-      </div>
-
-      <div class="search-box" id="search-wrap">
-        <input id="search-input" type="search" placeholder="Tìm bàn phím, màn hình, GPU hoặc mã SKU (P1, P_LAST...)" aria-label="Tìm kiếm sản phẩm">
-      </div>
-
-      <nav class="mode-switch" aria-label="Chế độ giao diện">
-        <button id="tab-shop" class="mode-btn active" type="button">🛍️ Mua sắm</button>
-        <button id="tab-seller" class="mode-btn" type="button">🏪 Kênh Người Bán</button>
+      <a class="brand" href="#top"><svg aria-hidden="true"><use href="/assets/icons.svg#shopping-bag"/></svg> PT-Mall</a>
+      <form id="search-wrap" role="search">
+        <svg aria-hidden="true"><use href="/assets/icons.svg#search"/></svg>
+        <input id="search-input" type="search" placeholder="Tìm sản phẩm hoặc mã SKU" aria-label="Tìm kiếm sản phẩm">
+        <button class="primary-btn">Tìm kiếm</button>
+      </form>
+      <nav aria-label="Điều hướng">
+        <a href="#view-seller" aria-label="Kênh Người Bán"><svg aria-hidden="true"><use href="/assets/icons.svg#store"/></svg> <span>Kênh người bán</span></a>
+        <a id="open-monitor-top" href="http://127.0.0.1:4201" target="_blank" rel="noopener" aria-label="Sơ đồ xử lý"><svg aria-hidden="true"><use href="/assets/icons.svg#workflow"/></svg> <span>Sơ đồ xử lý</span></a>
+        <a class="cart-btn" href="#cart"><svg aria-hidden="true"><use href="/assets/icons.svg#shopping-cart"/></svg> <span>Giỏ hàng (<span id="cart-count" aria-live="polite">0</span>)</span></a>
       </nav>
-
-      <div class="header-actions">
-        <button id="btn-sync" class="ghost-btn" type="button" title="Gọi lại Pricing & Inventory qua API Gateway">
-          ↻ Đồng bộ
-        </button>
-        <button id="btn-cart-toggle" class="cart-btn" type="button">
-          🛒 Giỏ hàng <span id="cart-count" class="cart-badge">0</span>
-        </button>
-      </div>
     </div>
   </header>
 
-  <main class="container main-layout">
-    <!-- ==================== TAB 1: CUSTOMER STOREFRONT ==================== -->
-    <section id="view-shop">
-      <!-- Flash Sale Last-Item Concurrency Banner -->
-      <section class="flash-banner" aria-label="Flash Sale sản phẩm cuối cùng">
-        <div class="flash-info">
-          <div class="flash-tags">
-            <span class="tag-hot">🔥 FLASH SALE · 1 SUẤT DUY NHẤT</span>
-            <span class="tag-soa">Minh chứng chống bán lố (Atomic FileStore Lock)</span>
+  <main class="container">
+    <div class="market">
+      <section id="view-shop" aria-label="Mua sắm">
+        <section class="flash-banner" aria-label="Flash Sale">
+          <div class="flash-tag"><svg aria-hidden="true"><use href="/assets/icons.svg#zap"/></svg> FLASH SALE <span>/</span> <span id="flash-available"></span></div>
+          <h1><button id="flash-product-name" title="Chọn sản phẩm Flash Sale" aria-haspopup="dialog">Flash Sale</button></h1>
+          <strong id="flash-price">—</strong>
+          <div class="flash-actions">
+            <button id="btn-run-race" class="primary-btn"><svg aria-hidden="true"><use href="/assets/icons.svg#zap"/></svg> Tranh mua A / B</button>
+            <button id="btn-prep-last">Đặt lại kho: 1</button>
           </div>
-          <h2>Tranh mua sản phẩm giới hạn <span id="flash-product-name">Limited Edition GPU (P_LAST)</span></h2>
-          <p>
-            Hai khách hàng cùng bấm giữ sản phẩm cuối cùng tại cùng một thời điểm qua API Gateway (Round-Robin tới các bản sao
-            <code>inventory-service</code>). Khóa nguyên tử sẽ chỉ cho phép <strong>1 khách giữ thành công</strong>.
-          </p>
-          <div class="flash-stats">
-            <div><small>Giá Flash Sale</small><strong id="flash-price">—</strong></div>
-            <div><small>Khả dụng</small><strong id="flash-available">—</strong></div>
-            <div><small>Đang giữ chỗ</small><strong id="flash-reserved">—</strong></div>
-            <div><small>Đã bán</small><strong id="flash-sold">—</strong></div>
-          </div>
-        </div>
+        </section>
+        <div id="race-result" aria-live="polite" hidden></div>
 
-        <div class="flash-controls">
-          <div class="flash-select-row">
-            <label for="flash-sku">Sản phẩm thử tranh chấp</label>
-            <select id="flash-sku"></select>
+        <div class="catalog-toolbar" id="catalog">
+          <h2>Sản phẩm</h2>
+          <div class="filters" role="group" aria-label="Bộ lọc sản phẩm">
+            <button class="chip" data-filter="all" aria-pressed="true">Tất cả</button>
+            <button class="chip" data-filter="available" aria-pressed="false">Còn hàng</button>
+            <button class="chip" data-filter="low" aria-pressed="false">Sắp hết (≤ 3)</button>
+            <button class="chip" data-filter="reserved" aria-pressed="false">Đang được giữ</button>
+            <button id="btn-sync"><svg aria-hidden="true"><use href="/assets/icons.svg#refresh-cw"/></svg> Tải lại</button>
           </div>
-          <div class="flash-btn-row">
-            <button id="btn-prep-last" class="secondary-btn" type="button">
-              🎯 Đặt tồn khả dụng = 1
-            </button>
-            <button id="btn-run-race" class="accent-btn" type="button">
-              ⚡ 2 Khách bấm Mua cùng lúc
-            </button>
-          </div>
-          <div id="race-result" class="race-result" hidden></div>
         </div>
+        <div id="product-grid" aria-live="polite"></div>
       </section>
 
-      <!-- Active Soft-State TTL Reservations -->
-      <section id="active-holds-section" class="holds-panel" hidden>
-        <div class="section-head">
-          <div>
-            <h3>⏳ Phiếu giữ chỗ tạm thời của tôi (Soft-State TTL)</h3>
-            <p class="muted">Lượng hàng đang được khóa tạm trong kho. Khi hết đếm ngược TTL mà chưa xác nhận, kho sẽ tự động thu hồi về Khả dụng.</p>
+      <aside aria-label="Giỏ hàng và giữ hàng">
+        <section id="cart" class="panel">
+          <h2><svg aria-hidden="true"><use href="/assets/icons.svg#shopping-cart"/></svg> <span>Giỏ hàng (<span id="cart-size">0</span>)</span>
+            <a id="order-history" href="http://127.0.0.1:4201/?orders=1#history" target="_blank" rel="noopener" title="Lịch sử đơn hàng" aria-label="Lịch sử đơn hàng"><svg aria-hidden="true"><use href="/assets/icons.svg#history"/></svg></a>
+          </h2>
+          <div id="cart-items"></div>
+          <div class="subtotal"><span>Tạm tính</span><strong id="cart-local-total">0 ₫</strong></div>
+          <button id="btn-quote-cart" disabled><svg aria-hidden="true"><use href="/assets/icons.svg#calculator"/></svg> Báo giá giỏ hàng</button>
+          <div id="server-quote" role="status" hidden>
+            <div><svg aria-hidden="true"><use href="/assets/icons.svg#circle-check"/></svg> Giá xác nhận<small id="quote-replica-note"></small></div>
+            <strong id="cart-server-total"></strong>
           </div>
-        </div>
-        <div id="active-holds-list" class="holds-grid"></div>
-      </section>
-
-      <!-- Filter Bar & Catalog Grid -->
-      <div class="catalog-toolbar">
-        <div class="filter-chips" role="group" aria-label="Bộ lọc sản phẩm">
-          <button class="chip active" data-filter="all" type="button">Tất cả sản phẩm</button>
-          <button class="chip" data-filter="available" type="button">Còn hàng</button>
-          <button class="chip" data-filter="low" type="button">Sắp hết (≤ 3)</button>
-          <button class="chip" data-filter="reserved" type="button">Đang có khách giữ chỗ</button>
-        </div>
-        <div class="ttl-picker">
-          <label for="quick-ttl">Thời hạn giữ chỗ (TTL):</label>
-          <select id="quick-ttl">
-            <option value="10">10 giây (Demo hết hạn nhanh)</option>
-            <option value="30" selected>30 giây (Tiêu chuẩn)</option>
-            <option value="60">60 giây</option>
-          </select>
-        </div>
-      </div>
-
-      <div id="product-grid" class="product-grid" aria-live="polite"></div>
-
-      <!-- Recent Orders Section -->
-      <section id="orders-section" class="orders-panel" hidden>
-        <div class="section-head">
-          <div>
-            <h3>📦 Đơn hàng đã đặt trong phiên</h3>
-            <p class="muted">Theo dõi kết quả điều phối Saga (Order → Pricing → Inventory → Payment → Confirm) và thử gửi lại cùng Idempotency-Key.</p>
+          <button class="primary-btn" id="btn-checkout-order" disabled><svg aria-hidden="true"><use href="/assets/icons.svg#credit-card"/></svg> Đặt hàng</button>
+          <p class="checkout-note">Giữ hàng trong 60 giây để bạn thanh toán.</p>
+          <details class="experiments">
+            <summary>Thử nghiệm giữ kho và Order/Payment</summary>
+          <div class="cart-actions">
+            <button id="btn-hold-cart" disabled><svg aria-hidden="true"><use href="/assets/icons.svg#timer"/></svg> Giữ cả giỏ</button>
+            <div class="picker">
+              <select id="quick-ttl" aria-label="Thời hạn giữ hàng">
+                <option value="10">10 giây</option>
+                <option value="30" selected>30 giây</option>
+                <option value="60">60 giây</option>
+              </select>
+              <svg aria-hidden="true"><use href="/assets/icons.svg#chevron-down"/></svg>
+            </div>
           </div>
-        </div>
-        <div id="orders-list" class="orders-list"></div>
-      </section>
+            <button id="run-saga" disabled>Đặt đơn qua Order/Payment</button>
+          </details>
+        </section>
+        <div id="active-holds-list"></div>
+      </aside>
+    </div>
+
+    <section id="orders-section" class="panel" hidden>
+      <h2>Đơn hàng đã đặt trong phiên</h2>
+      <div id="orders-list"></div>
     </section>
 
-    <!-- ==================== TAB 2: SELLER CENTER (NGƯỜI 2) ==================== -->
-    <section id="view-seller" hidden>
-      <div class="seller-hero">
-        <div>
-          <span class="tag-soa">Phân hệ Người 2 · Pricing Service &amp; Inventory Service</span>
-          <h2>🏪 Kênh Người Bán — Quản trị Định giá &amp; Kho hàng</h2>
-          <p>Mọi thay đổi giá (<code>PUT /pricing/prices/:sku</code>) và tồn kho (<code>PUT /inventory/stock/:sku</code>) đi qua API Gateway và đồng bộ tức thì giữa mọi bản sao qua <code>FileStore</code>.</p>
-        </div>
-        <a id="open-monitor-seller" class="primary-btn link-btn" href="http://127.0.0.1:4201" target="_blank" rel="noopener">
-          🖥️ Quan sát trên Web 2 ↗
-        </a>
+    <section id="view-seller" class="panel">
+      <div>
+        <h2>Kênh người bán</h2>
+        <p class="muted">Quản lý sản phẩm và phiên giữ hàng</p>
       </div>
-
-      <div class="seller-grid">
-        <section class="card">
-          <h3>Danh sách Sản phẩm — Chỉnh Giá &amp; Tồn kho trực tiếp</h3>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>SKU</th>
-                  <th>Tên sản phẩm</th>
-                  <th>Khả dụng / Tồn / Giữ / Đã bán</th>
-                  <th>Đơn giá (VND)</th>
-                  <th>Tổng tồn kho (onHand)</th>
-                </tr>
-              </thead>
-              <tbody id="seller-products-body"></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section class="card">
-          <h3>➕ Đăng bán sản phẩm mới lên sàn</h3>
-          <form id="add-product-form" class="add-product-form">
-            <label>Mã SKU
-              <input id="new-sku" required pattern="[A-Za-z0-9_-]{1,32}" placeholder="VD: P5_HEADSET">
-            </label>
-            <label>Tên hiển thị
-              <input id="new-name" required maxlength="80" placeholder="VD: Wireless ANC Headset">
-            </label>
-            <label>Đơn giá (VND)
-              <input id="new-price" type="number" min="1000" step="1000" value="1250000" required>
-            </label>
-            <label>Tồn kho ban đầu
-              <input id="new-stock" type="number" min="0" step="1" value="8" required>
-            </label>
-            <button class="primary-btn" type="submit">Tạo giá &amp; Nhập kho qua Gateway</button>
-          </form>
-        </section>
+      <div class="seller-actions">
+        <div class="picker">
+          <select id="seller-sku" aria-label="Sản phẩm cần quản lý"></select>
+          <svg aria-hidden="true"><use href="/assets/icons.svg#chevron-down"/></svg>
+        </div>
+        <button id="edit-price">Cập nhật giá</button>
+        <button id="edit-stock">Điều chỉnh kho</button>
+        <button id="add-product">+ Thêm sản phẩm</button>
+        <button id="show-reservations" class="secondary-btn">Xem phiên giữ hàng</button>
       </div>
-
-      <section class="card seller-reservations-card">
-        <div class="section-head">
-          <div>
-            <h3>📋 Sổ theo dõi các phiên giữ hàng Soft-State (<code>GET /inventory/reservations</code>)</h3>
-            <p class="muted">Quan sát vòng đời trạng thái <code>RESERVED/ACTIVE → CONFIRMED | RELEASED | EXPIRED</code> trên toàn bộ kho.</p>
-          </div>
-          <div class="row-gap">
-            <select id="res-status-filter" aria-label="Lọc trạng thái giữ hàng">
-              <option value="">Tất cả trạng thái</option>
-              <option value="ACTIVE">Đang giữ (ACTIVE)</option>
-              <option value="CONFIRMED">Đã xác nhận bán (CONFIRMED)</option>
-              <option value="RELEASED">Đã hủy giữ (RELEASED)</option>
-              <option value="EXPIRED">Đã hết hạn TTL (EXPIRED)</option>
-            </select>
-            <button id="btn-refresh-res" class="ghost-btn" type="button">↻ Tra cứu qua Gateway</button>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Mã giữ hàng</th>
-                <th>Mã đơn</th>
-                <th>Sản phẩm &amp; SL</th>
-                <th>Trạng thái</th>
-                <th>Thời hạn TTL</th>
-                <th>Thao tác</th>
-              </tr>
-            </thead>
-            <tbody id="seller-reservations-body"></tbody>
-          </table>
-        </div>
-      </section>
     </section>
   </main>
 
-  <!-- ==================== SLIDE-OVER SHOPPING CART ==================== -->
-  <div id="cart-backdrop" class="backdrop" hidden></div>
-  <aside id="cart-drawer" class="cart-drawer" aria-label="Giỏ hàng và Thanh toán" hidden>
-    <div class="drawer-head">
-      <h2>🛒 Giỏ hàng của bạn</h2>
-      <button id="btn-cart-close" class="icon-close" type="button" aria-label="Đóng giỏ hàng">×</button>
+  <dialog id="flash-dialog" aria-labelledby="flash-title">
+    <button class="close" aria-label="Đóng"><svg aria-hidden="true"><use href="/assets/icons.svg#x"/></svg></button>
+    <h2 id="flash-title">Flash Sale</h2>
+    <label>Sản phẩm tranh mua<select id="flash-sku"></select></label>
+    <div id="flash-details"></div>
+  </dialog>
+
+  <dialog id="checkout-dialog" aria-labelledby="checkout-title">
+    <h2 id="checkout-title">Thanh toán đơn hàng</h2>
+    <div class="payment-clock">
+      <div><svg aria-hidden="true"><use href="/assets/icons.svg#timer"/></svg>Thời gian giữ hàng
+        <strong id="payment-time" role="timer">01:00</strong>
+      </div>
+      <progress id="payment-progress" max="60" value="60"></progress>
+      <p>Hết thời gian, hàng sẽ được trả về kho và cửa sổ này sẽ đóng.</p>
     </div>
+    <div id="payment-lines"></div>
+    <div class="subtotal"><span>Tổng thanh toán</span><strong id="payment-total"></strong></div>
+    <p class="muted" id="payment-message" role="status">Thanh toán mô phỏng. Xác nhận sẽ trừ kho, không thu tiền thật.</p>
+    <form id="checkout-form">
+      <button class="primary-btn" id="pay-now">Xác nhận thanh toán</button>
+      <button type="button" id="cancel-payment">Hủy đơn và nhả hàng</button>
+    </form>
+  </dialog>
 
-    <div id="cart-items" class="cart-items"></div>
+  <dialog id="saga-dialog" aria-labelledby="saga-title">
+    <button class="close" aria-label="Đóng"><svg aria-hidden="true"><use href="/assets/icons.svg#x"/></svg></button>
+    <h2 id="saga-title">Thử nghiệm Order/Payment</h2>
+    <form id="saga-form">
+      <label>Tài khoản khách hàng
+        <input id="checkout-customer" value="khach_ptit_01" maxlength="60" required>
+      </label>
+      <label>Kịch bản thanh toán
+        <select id="checkout-scenario">
+          <option value="ok">Thẻ Visa/Mastercard hợp lệ</option>
+          <option value="declined">Thẻ bị từ chối, tự động nhả kho</option>
+          <option value="lost_client">Mất kết nối, thử gửi lại cùng khóa</option>
+          <option value="lost_response">Mất phản hồi lần đầu (ENABLE_FAULTS=1)</option>
+        </select>
+      </label>
+      <div class="subtotal"><span>Tạm tính</span><strong id="checkout-total"></strong></div>
+      <button class="primary-btn">Xác nhận đặt hàng</button>
+    </form>
+  </dialog>
 
-    <div class="cart-summary">
-      <div class="quote-box">
-        <div class="quote-row">
-          <span>Tạm tính tại trình duyệt</span>
-          <strong id="cart-local-total">0 ₫</strong>
-        </div>
-        <div class="quote-row server-quote-row">
-          <span>Báo giá Pricing Service (<code>/pricing/quote</code>)</span>
-          <strong id="cart-server-total">—</strong>
-        </div>
-        <small id="quote-replica-note" class="muted">Thêm sản phẩm rồi bấm Báo giá để kiểm chứng bản sao Pricing.</small>
-        <button id="btn-quote-cart" class="ghost-btn full-btn" type="button">
-          🏷️ Gọi Pricing Service Báo giá giỏ hàng
-        </button>
-      </div>
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <button class="close" aria-label="Đóng"><svg aria-hidden="true"><use href="/assets/icons.svg#x"/></svg></button>
+    <h2 id="edit-title"></h2>
+    <form id="edit-form">
+      <p id="edit-summary" class="muted"></p>
+      <label><span id="edit-label"></span><input id="edit-value" type="number" min="0" required></label>
+      <button class="primary-btn">Lưu thay đổi</button>
+    </form>
+  </dialog>
 
-      <div class="checkout-section">
-        <h3>1️⃣ Chức năng Người 2: Giữ hàng tạm thời (Soft-State TTL)</h3>
-        <p class="fine-note">Giữ nguyên tử toàn bộ giỏ hàng bằng <code>POST /inventory/reservations</code> kèm <code>Idempotency-Key</code>. Chưa trừ tiền.</p>
-        <button id="btn-hold-cart" class="secondary-btn full-btn" type="button">
-          ⏳ Giữ chỗ cả giỏ hàng theo TTL
-        </button>
-      </div>
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <button class="close" aria-label="Đóng"><svg aria-hidden="true"><use href="/assets/icons.svg#x"/></svg></button>
+    <h2 id="add-title">Thêm sản phẩm</h2>
+    <form id="add-product-form">
+      <label>Mã SKU<input id="new-sku" required pattern="[A-Za-z0-9_\-]{1,32}" placeholder="VD: P5_HEADSET"></label>
+      <label>Tên sản phẩm<input id="new-name" required maxlength="80" placeholder="VD: Tai nghe không dây"></label>
+      <label>Đơn giá (VND)<input id="new-price" type="number" min="1000" step="1000" value="1250000" required></label>
+      <label>Tồn kho ban đầu<input id="new-stock" type="number" min="0" step="1" value="8" required></label>
+      <button class="primary-btn">Đăng bán</button>
+    </form>
+  </dialog>
 
-      <div class="checkout-section">
-        <h3>2️⃣ Đặt hàng &amp; Thanh toán trọn gói (Full Saga)</h3>
-        <label class="field-label">Tài khoản khách hàng
-          <input id="checkout-customer" value="khach_ptit_01" maxlength="60">
-        </label>
-        <label class="field-label">Phương thức &amp; kịch bản thanh toán
-          <select id="checkout-scenario">
-            <option value="ok">💳 Thẻ Visa/Mastercard hợp lệ (tok_ok)</option>
-            <option value="declined">🚫 Thẻ bị từ chối → Tự động nhả kho (tok_declined)</option>
-            <option value="lost_client">📡 Rớt mạng tại Client → Để thử Gửi lại cùng khóa</option>
-            <option value="lost_response">⚠️ Payment mất phản hồi lần đầu (cần ENABLE_FAULTS=1)</option>
-          </select>
-        </label>
-        <button id="btn-checkout-order" class="primary-btn full-btn" type="button">
-          ✅ Đặt mua &amp; Thanh toán ngay (POST /orders)
-        </button>
-      </div>
+  <dialog id="reservations-dialog" aria-labelledby="reservations-title">
+    <button class="close" aria-label="Đóng"><svg aria-hidden="true"><use href="/assets/icons.svg#x"/></svg></button>
+    <h2 id="reservations-title">Phiên giữ hàng</h2>
+    <div class="row-gap">
+      <select id="res-status-filter" aria-label="Lọc trạng thái giữ hàng">
+        <option value="">Tất cả trạng thái</option>
+        <option value="ACTIVE">Đang giữ</option>
+        <option value="CONFIRMED">Đã xác nhận bán</option>
+        <option value="RELEASED">Đã nhả hàng</option>
+        <option value="EXPIRED">Đã hết hạn</option>
+      </select>
+      <button id="btn-refresh-res" class="ghost-btn"><svg aria-hidden="true"><use href="/assets/icons.svg#refresh-cw"/></svg> Tải lại</button>
     </div>
-  </aside>
-
-  <!-- Live Floating Action Toast linked to Web 2 -->
-  <div id="toast-bar" class="toast-bar" hidden>
-    <div class="toast-content">
-      <span id="toast-icon" class="toast-dot"></span>
-      <div class="toast-text">
-        <strong id="toast-title"></strong>
-        <span id="toast-detail"></span>
-      </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Mã giữ hàng</th><th>Mã đơn</th><th>Sản phẩm</th><th>Trạng thái</th><th>Thời hạn</th><th>Thao tác</th></tr></thead>
+        <tbody id="seller-reservations-body"></tbody>
+      </table>
     </div>
-    <a id="toast-monitor-link" class="toast-action" href="http://127.0.0.1:4201" target="_blank" rel="noopener">
-      Xem bước trên Web 2 ↗
-    </a>
+  </dialog>
+
+  <div id="live-badge" role="status" hidden>Đang kết nối lại…</div>
+  <div id="toast-bar" role="status" hidden>
+    <div><strong id="toast-title"></strong><span id="toast-detail"></span></div>
+    <a id="toast-monitor-link" href="http://127.0.0.1:4201" target="_blank" rel="noopener">Sơ đồ xử lý ↗</a>
+    <button class="close" aria-label="Đóng thông báo"><svg aria-hidden="true"><use href="/assets/icons.svg#x"/></svg></button>
   </div>
 </body>
 </html>

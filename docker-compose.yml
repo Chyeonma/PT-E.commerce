@@ -17,6 +17,8 @@ services:
       GATEWAY_URL: http://gateway:8080
       REGISTRY_URL: http://registry:4000
       UPSTREAM_EVENTS_URL: http://demo-console:4100/api/events
+    volumes:
+      - demo-history:/app/data
     ports:
       - "127.0.0.1:4200:4200"
       - "127.0.0.1:4201:4201"
@@ -157,5 +159,6 @@ services:
         condition: service_healthy
 
 volumes:
+  demo-history:
   shared-data:
   postgres-data:

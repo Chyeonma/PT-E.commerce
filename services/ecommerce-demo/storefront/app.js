@@ -19,32 +19,43 @@ function randomKey(prefix = 'web') {
   return `${prefix}_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
-const PRODUCT_ART = {
-  P1: {
-    bg: 'linear-gradient(135deg, #dbeafe, #e0e7ff)',
-    svg: '<svg viewBox="0 0 64 64" fill="none" stroke="#1d4ed8" stroke-width="2.5"><rect x="6" y="18" width="52" height="28" rx="6" fill="#fff"/><path d="M14 26h4m6 0h4m6 0h4m6 0h4M14 33h4m6 0h4m6 0h4m6 0h4M18 40h28"/></svg>',
-  },
-  P2: {
-    bg: 'linear-gradient(135deg, #fce7f3, #ede9fe)',
-    svg: '<svg viewBox="0 0 64 64" fill="none" stroke="#7c3aed" stroke-width="2.5"><rect x="20" y="10" width="24" height="44" rx="12" fill="#fff"/><path d="M32 10v16M20 26h24"/></svg>',
-  },
-  P3: {
-    bg: 'linear-gradient(135deg, #ccfbf1, #dbeafe)',
-    svg: '<svg viewBox="0 0 64 64" fill="none" stroke="#0f766e" stroke-width="2.5"><rect x="8" y="12" width="48" height="32" rx="4" fill="#fff"/><path d="M24 52h16M32 44v8"/></svg>',
-  },
-  P4: {
-    bg: 'linear-gradient(135deg, #fef3c7, #ffedd5)',
-    svg: '<svg viewBox="0 0 64 64" fill="none" stroke="#c2410c" stroke-width="2.5"><rect x="10" y="24" width="44" height="18" rx="5" fill="#fff"/><path d="M18 33h6m8 0h6m8 0h2M24 24v-8h16v8"/></svg>',
-  },
-  P_LAST: {
-    bg: 'linear-gradient(135deg, #fee2e2, #fef3c7)',
-    svg: '<svg viewBox="0 0 64 64" fill="none" stroke="#dc2626" stroke-width="2.5"><rect x="8" y="18" width="48" height="28" rx="5" fill="#fff"/><circle cx="24" cy="32" r="7"/><circle cx="42" cy="32" r="7"/><path d="M14 18v-5m10 5v-5"/></svg>',
-  },
-  DEFAULT: {
-    bg: 'linear-gradient(135deg, #f1f5f9, #e2e8f0)',
-    svg: '<svg viewBox="0 0 64 64" fill="none" stroke="#334155" stroke-width="2.5"><path d="M12 22 32 12l20 10v20L32 52 12 42Z" fill="#fff"/><path d="M12 22l20 10 20-10M32 32v20"/></svg>',
-  },
-};
+const productInfo = new Map([
+  ['P1', { name: 'Bàn phím cơ', image: 'keyboard' }],
+  ['P2', { name: 'Chuột gaming không dây', image: 'mouse' }],
+  ['P3', { name: 'Màn hình 4K 27 inch', image: 'monitor' }],
+  ['P4', { name: 'Dock chuyển đổi USB-C', image: 'dock' }],
+  ['P_LAST', { name: 'GPU phiên bản giới hạn', image: 'gpu' }],
+]);
+
+function displayName(p) {
+  return productInfo.get(p.sku)?.name || p.name;
+}
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  use.setAttribute('href', `/assets/icons.svg#${name}`);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(use);
+  return svg;
+}
+
+function productImage(sku) {
+  const image = productInfo.get(sku)?.image;
+  if (!image) return icon('package');
+  const img = el('img');
+  img.alt = '';
+  img.src = `/assets/${image}.jpg`;
+  return img;
+}
+
+function actionButton(label, onClick, className, symbol) {
+  const button = el('button', label, className);
+  button.type = 'button';
+  if (symbol) button.prepend(icon(symbol));
+  button.onclick = onClick;
+  return button;
+}
 
 const state = {
   monitorUrl: 'http://127.0.0.1:4201',
@@ -62,14 +73,16 @@ let toastTimer = null;
 function showToast(title, detail, kind = 'ok', flowId = null) {
   $('toast-title').textContent = title;
   $('toast-detail').textContent = detail || '';
-  $('toast-icon').className = 'toast-dot' + (kind === 'error' ? ' error' : kind === 'warn' ? ' warn' : '');
+  const host = document.querySelector('dialog[open]') || document.body;
+  if ($('toast-bar').parentNode !== host) host.append($('toast-bar'));
+  $('toast-bar').className = kind;
   const link = $('toast-monitor-link');
   link.href = flowId ? `${state.monitorUrl}/?flow=${encodeURIComponent(flowId)}` : state.monitorUrl;
   $('toast-bar').hidden = false;
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     $('toast-bar').hidden = true;
-  }, 7500);
+  }, 3800);
 }
 
 async function callApi(path, options = {}) {
@@ -90,11 +103,19 @@ async function callApi(path, options = {}) {
   };
 }
 
+function recordAction(action) {
+  fetch('/api/actions', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(action), keepalive: true,
+  }).catch(() => console.warn('Không kết nối được với nhật ký thao tác.'));
+}
+
 async function loadConfig() {
   const res = await callApi('/api/config');
   if (res.ok && res.data.monitorPublicUrl) {
     state.monitorUrl = res.data.monitorPublicUrl;
-    for (const id of ['open-monitor-top', 'open-monitor-seller', 'toast-monitor-link']) {
+    $('order-history').href = `${state.monitorUrl}/?orders=1#history`;
+    for (const id of ['open-monitor-top', 'toast-monitor-link']) {
       if ($(id)) $(id).href = state.monitorUrl;
     }
   }
@@ -103,14 +124,22 @@ async function loadConfig() {
 async function loadCatalog(silent = false) {
   const res = await callApi(`/api/catalog${silent ? '?silent=1' : ''}`);
   if (!res.ok) {
-    if (!silent) showToast('Không đọc được danh mục', 'Kiểm tra API Gateway (:8080) và các bản sao Pricing/Inventory.', 'error', res.flowId);
+    if (!silent || !state.products.length) showToast('Không đọc được danh mục', 'Kiểm tra API Gateway (:8080) và các bản sao Pricing/Inventory.', 'error', res.flowId);
     return;
   }
-  state.products = res.data.products || [];
+  const products = res.data.products || [];
+  for (const sku of state.cart.keys()) {
+    if (state.products.find((p) => p.sku === sku)?.unitPrice !== products.find((p) => p.sku === sku)?.unitPrice) {
+      state.serverQuote = null;
+    }
+  }
+  state.products = products;
+  updateOptions($('flash-sku'), 'P_LAST');
+  updateOptions($('seller-sku'), 'P1');
   renderFlashBanner();
   renderProducts();
   renderCart();
-  if (!$('view-seller').hidden) renderSellerProducts();
+  if (state.activeHolds.length) renderActiveHolds();
   if (!silent) {
     showToast(
       'Đã đồng bộ Giá & Tồn kho qua Gateway',
@@ -121,174 +150,135 @@ async function loadCatalog(silent = false) {
   }
 }
 
+function updateOptions(select, fallback) {
+  const previous = select.value || fallback;
+  const options = state.products.map((p) => new Option(`${p.sku} · ${displayName(p)}`, p.sku));
+  select.replaceChildren(...options);
+  if (state.products.some((p) => p.sku === previous)) select.value = previous;
+}
+
 function getFlashProduct() {
-  const select = $('flash-sku');
-  const current = select.value;
-  const preferred =
-    state.products.find((p) => p.sku === current) ||
-    state.products.find((p) => p.sku === 'P_LAST') ||
-    state.products[0];
-  return preferred || null;
+  return state.products.find((p) => p.sku === $('flash-sku').value);
 }
 
 function renderFlashBanner() {
-  const select = $('flash-sku');
-  const prev = select.value;
-  const skus = state.products.map((p) => p.sku);
-  if (select.options.length !== skus.length || [...select.options].some((o, i) => o.value !== skus[i])) {
-    select.replaceChildren(
-      ...state.products.map((p) => new Option(`${p.sku} — ${p.name} (Khả dụng: ${p.availableStock})`, p.sku))
-    );
-    if (skus.includes(prev)) select.value = prev;
-    else if (skus.includes('P_LAST')) select.value = 'P_LAST';
-  } else {
-    for (const opt of select.options) {
-      const p = state.products.find((x) => x.sku === opt.value);
-      if (p) opt.textContent = `${p.sku} — ${p.name} (Khả dụng: ${p.availableStock})`;
-    }
-  }
-
   const item = getFlashProduct();
+  const banner = document.querySelector('.flash-banner');
+  banner.hidden = !item;
   if (!item) return;
-  $('flash-product-name').textContent = `${item.name} (${item.sku})`;
+  const image = productInfo.get(item.sku)?.image;
+  if (item.sku === 'P_LAST') banner.style.removeProperty('background-image');
+  else banner.style.backgroundImage = image
+    ? `linear-gradient(90deg, #130908ed, #13090822), url("/assets/${image}.jpg")`
+    : 'none';
+  $('flash-product-name').textContent = displayName(item);
   $('flash-price').textContent = formatMoney(item.unitPrice, item.currency);
-  $('flash-available').textContent = String(item.availableStock);
-  $('flash-reserved').textContent = String(item.reservedStock);
-  $('flash-sold').textContent = String(item.soldStock);
+  $('flash-available').textContent = item.availableStock ? `CHỈ CÒN ${item.availableStock}` : 'HẾT HÀNG';
+  $('flash-details').replaceChildren(productCard(item));
+}
+
+function productCard(p) {
+  const card = el('article', null, 'product-card');
+  const visual = el('div', null, 'product-visual');
+  visual.append(productImage(p.sku));
+  const body = el('div', null, 'product-body');
+  const heading = el('div', null, 'product-heading');
+  heading.append(el('h3', displayName(p)), el('span', p.sku, 'muted'));
+  const price = el('div', formatMoney(p.unitPrice, p.currency), 'product-price');
+
+  const metrics = el('div', null, 'stock-metrics');
+  metrics.append(
+    el('span', p.availableStock ? `Còn ${p.availableStock}` : 'Hết hàng', p.availableStock ? 'good' : 'bad'),
+    el('span', `Đang giữ ${p.reservedStock}`),
+    el('span', `Đã bán ${p.soldStock}`)
+  );
+  const actions = el('div', null, 'product-actions');
+  const add = actionButton('Thêm vào giỏ', () => {
+    $('flash-dialog').close();
+    addToCart(p.sku);
+  }, 'cart-btn', 'shopping-cart');
+  const hold = actionButton('Giữ ngay', () => {
+    $('flash-dialog').close();
+    quickReserveSingle(p.sku);
+  }, 'ghost-btn', 'timer');
+  add.disabled = hold.disabled = p.availableStock <= 0;
+  actions.append(add, hold);
+  body.append(heading, price, metrics, actions);
+  card.append(visual, body);
+  return card;
 }
 
 function renderProducts() {
   const grid = $('product-grid');
   const q = state.search.trim().toLowerCase();
   const list = state.products.filter((p) => {
-    if (q && !p.sku.toLowerCase().includes(q) && !p.name.toLowerCase().includes(q)) return false;
+    // The featured GPU is already in the banner, but remains searchable and filterable.
+    if (!q && state.filter === 'all' && p.sku === 'P_LAST' && getFlashProduct() === p) return false;
+    if (q && ![p.sku, p.name, displayName(p)].some((s) => s.toLowerCase().includes(q))) return false;
     if (state.filter === 'available') return p.availableStock > 0;
     if (state.filter === 'low') return p.availableStock > 0 && p.availableStock <= 3;
     if (state.filter === 'reserved') return p.reservedStock > 0;
     return true;
   });
-
-  if (!list.length) {
-    grid.replaceChildren(el('p', 'Không có sản phẩm phù hợp với bộ lọc hiện tại.', 'muted'));
-    return;
-  }
-
-  const cards = list.map((p) => {
-    const card = el('article', null, 'product-card');
-    const visual = el('div', null, 'product-visual');
-    const art = PRODUCT_ART[p.sku] || PRODUCT_ART.DEFAULT;
-    visual.style.background = art.bg;
-    visual.innerHTML = art.svg;
-    visual.append(el('span', p.sku, 'sku-pill'));
-
-    const pillClass = p.availableStock <= 0 ? 'out' : p.availableStock <= 3 ? 'low' : 'ok';
-    const pillText = p.availableStock <= 0 ? 'Tạm hết hàng' : p.availableStock <= 3 ? `Sắp hết · Còn ${p.availableStock}` : `Còn ${p.availableStock} SP`;
-    visual.append(el('span', pillText, `stock-pill ${pillClass}`));
-
-    const body = el('div', null, 'product-body');
-    body.append(
-      el('h3', p.name, 'product-title'),
-      el('div', formatMoney(p.unitPrice, p.currency), 'product-price')
-    );
-
-    const metrics = el('div', null, 'stock-metrics');
-    for (const [label, val] of [
-      ['Khả dụng', p.availableStock],
-      ['Đang giữ TTL', p.reservedStock],
-      ['Đã bán', p.soldStock],
-    ]) {
-      const col = el('div');
-      col.append(el('span', label), el('b', val));
-      metrics.append(col);
-    }
-    body.append(metrics);
-
-    const actions = el('div', null, 'product-actions');
-    const addBtn = el('button', '🛒 Thêm vào giỏ', 'primary-btn');
-    addBtn.type = 'button';
-    addBtn.disabled = p.availableStock <= 0;
-    addBtn.onclick = () => addToCart(p.sku, 1);
-
-    const holdBtn = el('button', '⏳ Giữ chỗ TTL', 'secondary-btn');
-    holdBtn.type = 'button';
-    holdBtn.disabled = p.availableStock <= 0;
-    holdBtn.onclick = () => quickReserveSingle(p.sku);
-
-    actions.append(addBtn, holdBtn);
-    body.append(actions);
-    card.append(visual, body);
-    return card;
-  });
-
-  grid.replaceChildren(...cards);
+  grid.replaceChildren(...list.map(productCard));
+  if (!list.length) grid.append(el('p', 'Không tìm thấy sản phẩm phù hợp.', 'muted'));
 }
 
 function addToCart(sku, delta = 1) {
-  const product = state.products.find((p) => p.sku === sku);
-  const current = state.cart.get(sku) || 0;
-  const next = current + delta;
+  const next = (state.cart.get(sku) || 0) + delta;
   if (next <= 0) state.cart.delete(sku);
   else state.cart.set(sku, next);
   state.serverQuote = null;
   renderCart();
-  if (delta > 0 && product) {
-    showToast(`Đã thêm ${product.name}`, 'Mở Giỏ hàng để Báo giá Server, Giữ chỗ TTL hoặc Thanh toán.', 'ok');
-  }
+  recordAction({
+    actionType: 'cart_edit', sku, previousQuantity: next - delta, quantity: Math.max(0, next),
+    totalAmount: [...state.cart].reduce((sum, [id, qty]) =>
+      sum + qty * (state.products.find((p) => p.sku === id)?.unitPrice || 0), 0),
+  });
 }
 
 function renderCart() {
   let totalItems = 0;
   let localSum = 0;
   const rows = [];
-
-  for (const [sku, qty] of state.cart.entries()) {
-    const p = state.products.find((x) => x.sku === sku) || { sku, name: sku, unitPrice: 0, currency: 'VND' };
+  for (const [sku, qty] of state.cart) {
+    const p = state.products.find((x) => x.sku === sku) || { sku, name: sku, unitPrice: 0 };
+    const name = displayName(p);
     totalItems += qty;
-    localSum += (p.unitPrice || 0) * qty;
+    localSum += p.unitPrice * qty;
 
     const line = el('div', null, 'cart-line');
     const info = el('div');
-    info.append(
-      el('strong', `${p.name} (${sku})`),
-      el('div', `${formatMoney(p.unitPrice, p.currency)} × ${qty}`, 'muted')
-    );
     const controls = el('div', null, 'qty-controls');
-    const minus = el('button', '−');
-    minus.type = 'button';
-    minus.onclick = () => addToCart(sku, -1);
-    const count = el('strong', String(qty));
-    const plus = el('button', '+');
-    plus.type = 'button';
-    plus.onclick = () => addToCart(sku, 1);
-    controls.append(minus, count, plus);
-    line.append(info, controls);
+    const minus = actionButton('−', () => addToCart(sku, -1));
+    const plus = actionButton('+', () => addToCart(sku));
+    minus.setAttribute('aria-label', `Giảm số lượng ${name}`);
+    plus.setAttribute('aria-label', `Tăng số lượng ${name}`);
+    controls.append(minus, el('span', qty), plus);
+    info.append(el('strong', name), el('div', formatMoney(p.unitPrice, p.currency), 'line-price'), controls);
+    const remove = actionButton('', () => addToCart(sku, -qty), 'remove', 'trash-2');
+    remove.setAttribute('aria-label', `Xóa ${name} khỏi giỏ`);
+    line.append(productImage(sku), info, remove);
     rows.push(line);
   }
 
-  $('cart-count').textContent = String(totalItems);
-  $('cart-local-total').textContent = formatMoney(localSum);
-  $('cart-server-total').textContent = state.serverQuote
-    ? formatMoney(state.serverQuote.totalAmount, state.serverQuote.currency)
-    : 'Chưa gọi';
-  $('quote-replica-note').textContent = state.serverQuote
-    ? `Phản hồi chính thức từ bản sao ${state.serverQuote.servedBy || 'pricing-service'}`
-    : 'Bấm nút dưới để gửi POST /pricing/quote qua API Gateway.';
-
-  if (!rows.length) {
-    $('cart-items').replaceChildren(el('p', 'Giỏ hàng đang trống. Hãy chọn sản phẩm trên sàn!', 'muted'));
-  } else {
-    $('cart-items').replaceChildren(...rows);
+  $('cart-count').textContent = $('cart-size').textContent = totalItems;
+  $('cart-local-total').textContent = $('checkout-total').textContent = formatMoney(localSum);
+  const quote = state.serverQuote;
+  $('server-quote').hidden = !quote;
+  if (quote) {
+    $('cart-server-total').textContent = formatMoney(quote.totalAmount, quote.currency);
+    $('quote-replica-note').textContent = quote.servedBy || 'pricing-service';
   }
-
-  const empty = totalItems === 0;
-  $('btn-quote-cart').disabled = empty;
-  $('btn-hold-cart').disabled = empty;
-  $('btn-checkout-order').disabled = empty;
-}
-
-function toggleCart(open) {
-  $('cart-backdrop').hidden = !open;
-  $('cart-drawer').hidden = !open;
+  if (!rows.length) {
+    const empty = el('div', 'Giỏ hàng đang trống', 'empty-cart');
+    empty.prepend(icon('shopping-bag'));
+    rows.push(empty);
+  }
+  $('cart-items').replaceChildren(...rows);
+  for (const id of ['btn-quote-cart', 'btn-hold-cart', 'btn-checkout-order', 'run-saga']) {
+    $(id).disabled = !totalItems || Boolean(payment);
+  }
 }
 
 async function quoteCartOnServer() {
@@ -303,18 +293,14 @@ async function quoteCartOnServer() {
     showToast('Báo giá thất bại', res.data.message || res.data.error || `HTTP ${res.status}`, 'error', res.flowId);
     return;
   }
+  if (items.length !== state.cart.size || items.some((i) => state.cart.get(i.productId) !== i.quantity)) return;
   state.serverQuote = {
     totalAmount: res.data.totalAmount,
     currency: res.data.currency || 'VND',
     servedBy: res.servedBy || res.data.instanceId,
   };
   renderCart();
-  showToast(
-    `Báo giá Server: ${formatMoney(res.data.totalAmount, res.data.currency)}`,
-    `Xử lý bởi ${state.serverQuote.servedBy} (Pricing 5-Layer)`,
-    'ok',
-    res.flowId
-  );
+  return res;
 }
 
 function registerActiveHold(hold) {
@@ -322,6 +308,7 @@ function registerActiveHold(hold) {
   if (existingIdx >= 0) state.activeHolds[existingIdx] = { ...state.activeHolds[existingIdx], ...hold };
   else state.activeHolds.unshift(hold);
   renderActiveHolds();
+  $('active-holds-list').firstElementChild?.scrollIntoView({ block: 'center' });
 }
 
 async function quickReserveSingle(sku) {
@@ -397,7 +384,6 @@ async function holdWholeCart() {
   state.cart.clear();
   state.serverQuote = null;
   renderCart();
-  toggleCart(false);
   showToast(
     `Đã giữ cả giỏ hàng (${res.data.reservationId})`,
     `TTL ${ttlSeconds}s · Bản sao ${res.servedBy || res.data.instanceId}`,
@@ -411,7 +397,7 @@ async function replayHold(hold) {
   const { endpoint, idempotencyKey, payload } = hold.replaySpec;
   const res = await callApi(endpoint, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey },
+    headers: { 'content-type': 'application/json', 'idempotency-key': idempotencyKey, 'x-demo-retry': '1' },
     body: JSON.stringify(payload),
   });
   await loadCatalog(true);
@@ -432,7 +418,7 @@ async function actOnReservation(reservationId, action) {
     method: 'POST',
   });
   await loadCatalog(true);
-  if (!$('view-seller').hidden) await loadSellerReservations(true);
+  if ($('reservations-dialog').open) await loadSellerReservations(true);
 
   const target = state.activeHolds.find((h) => h.reservationId === reservationId);
   if (!res.ok) {
@@ -461,98 +447,63 @@ async function actOnReservation(reservationId, action) {
 }
 
 function renderActiveHolds() {
-  const section = $('active-holds-section');
-  const container = $('active-holds-list');
-  if (!state.activeHolds.length) {
-    section.hidden = true;
-    return;
-  }
-  section.hidden = false;
-  const now = Date.now();
-
-  const nodes = state.activeHolds.slice(0, 6).map((h) => {
-    const remainingMs = Math.max(0, (h.expiresAt || 0) - now);
-    const isActive = (h.status === 'ACTIVE' || h.status === 'RESERVED') && remainingMs > 0;
-    const effectiveStatus = (h.status === 'ACTIVE' || h.status === 'RESERVED') && remainingMs === 0 ? 'EXPIRED' : h.status;
-
-    const card = el(
-      'div',
-      null,
-      'hold-card' + (effectiveStatus === 'EXPIRED' ? ' expired' : effectiveStatus === 'CONFIRMED' ? ' confirmed' : '')
-    );
-
-    const top = el('div', null, 'hold-top');
-    top.append(
-      el('strong', `${h.reservationId}`),
-      el(
-        'span',
-        effectiveStatus === 'CONFIRMED'
-          ? 'ĐÃ XÁC NHẬN MUA'
-          : effectiveStatus === 'RELEASED'
-          ? 'ĐÃ HỦY GIỮ'
-          : effectiveStatus === 'EXPIRED'
-          ? 'HẾT HẠN TTL · ĐÃ TỰ NHẢ KHO'
-          : `Còn ${(remainingMs / 1000).toFixed(1)}s`,
-        'badge ' + (effectiveStatus === 'CONFIRMED' ? 'good' : effectiveStatus === 'EXPIRED' ? 'bad' : 'warn')
-      )
-    );
-    card.append(top);
-
-    const summaryText = h.items.map((i) => `${i.sku} × ${i.quantity}`).join(', ');
-    card.append(el('div', `Sản phẩm: ${summaryText} · Bản sao: ${h.servedBy || 'inventory'}`, 'muted'));
-
-    if (isActive) {
-      const pct = Math.min(100, Math.max(0, (remainingMs / ((h.ttlSeconds || 30) * 1000)) * 100));
-      const track = el('div', null, 'ttl-bar-track');
-      const fill = el('div', null, 'ttl-bar-fill' + (remainingMs < 7000 ? ' urgent' : ''));
-      fill.style.width = `${pct}%`;
-      track.append(fill);
-      card.append(track);
+  state.activeHolds = state.activeHolds.filter((h) => ['ACTIVE', 'RESERVED'].includes(h.status));
+  const cards = state.activeHolds.map((h) => {
+    const card = el('section', null, 'hold-card panel');
+    card.title = `${h.reservationId} · ${h.servedBy || 'inventory'}`;
+    const title = el('h2', null, 'hold-title');
+    title.append(icon('timer'), 'Đang giữ hàng');
+    card.append(title);
+    const timer = el('span', null, 'countdown');
+    title.append(timer);
+    const track = el('div', null, 'ttl-track');
+    track.append(el('div', null, 'ttl-fill'));
+    card.append(track);
+    for (const { sku, quantity } of h.items) {
+      const p = state.products.find((x) => x.sku === sku);
+      const row = el('div', null, 'hold-line');
+      const info = el('div', `${p ? displayName(p) : sku} × ${quantity}`);
+      if (p) info.append(el('div', formatMoney(p.unitPrice * quantity, p.currency), 'line-price'));
+      row.append(productImage(sku), info);
+      card.append(row);
     }
-
     const actions = el('div', null, 'hold-actions');
-    if (isActive) {
-      const confirmBtn = el('button', '✅ Xác nhận mua', 'primary-btn');
-      confirmBtn.type = 'button';
-      confirmBtn.onclick = () => actOnReservation(h.reservationId, 'confirm');
-
-      const releaseBtn = el('button', '↩️ Nhả hàng', 'ghost-btn');
-      releaseBtn.type = 'button';
-      releaseBtn.onclick = () => actOnReservation(h.reservationId, 'release');
-      actions.append(confirmBtn, releaseBtn);
-    }
-
-    if (h.replaySpec) {
-      const replayBtn = el('button', '🔁 Gửi lại cùng khóa', 'secondary-btn');
-      replayBtn.type = 'button';
-      replayBtn.onclick = () => replayHold(h);
-      actions.append(replayBtn);
-    }
-
-    if (actions.childElementCount > 0) card.append(actions);
+    actions.append(
+      actionButton('Xác nhận mua', () => actOnReservation(h.reservationId, 'confirm'), 'secondary-btn'),
+      actionButton('Nhả hàng', () => actOnReservation(h.reservationId, 'release'))
+    );
+    card.append(el('p', `Hết ${h.ttlSeconds} giây, sản phẩm sẽ được trả về kho.`, 'muted'), actions);
+    if (h.replaySpec) card.append(actionButton('Gửi lại cùng khóa', () => replayHold(h), 'replay'));
     return card;
   });
-
-  container.replaceChildren(...nodes);
+  $('active-holds-list').replaceChildren(...cards);
+  updateCountdowns();
 }
 
-// Tick TTL countdown smoothly and auto-sync catalog once when an active hold crosses expiry
-let syncedExpiredIds = new Set();
-setInterval(() => {
-  if (!state.activeHolds.length) return;
+// Update only the clock and bar so a tick never replaces a focused button.
+function updateCountdowns() {
   const now = Date.now();
-  let newlyExpired = false;
-  for (const h of state.activeHolds) {
-    if ((h.status === 'ACTIVE' || h.status === 'RESERVED') && h.expiresAt <= now && !syncedExpiredIds.has(h.reservationId)) {
-      syncedExpiredIds.add(h.reservationId);
-      newlyExpired = true;
+  let expired = false;
+  state.activeHolds.forEach((h, index) => {
+    if (h.status !== 'ACTIVE' && h.status !== 'RESERVED') return;
+    const ms = h.expiresAt - now;
+    if (ms <= 0) {
+      h.status = 'EXPIRED';
+      expired = true;
+      return;
     }
-  }
-  renderActiveHolds();
-  if (newlyExpired) {
+    const card = $('active-holds-list').children[index];
+    const seconds = Math.ceil(ms / 1000);
+    card.querySelector('.countdown').textContent = [Math.floor(seconds / 60), seconds % 60]
+      .map((n) => String(n).padStart(2, '0')).join(':');
+    card.querySelector('.ttl-fill').style.width = `${Math.min(100, ms / (10 * h.ttlSeconds))}%`;
+  });
+  if (expired) {
+    renderActiveHolds();
     setTimeout(() => loadCatalog(true), 350);
   }
-}, 200);
+}
+setInterval(updateCountdowns, 250);
 
 // Flash Sale Concurrency Race
 async function prepareLastStock() {
@@ -561,7 +512,7 @@ async function prepareLastStock() {
   const desiredTotal = (item.reservedStock || 0) + 1;
   const res = await callApi(`/api/inventory/stock/${encodeURIComponent(item.sku)}`, {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-demo-reset': '1' },
     body: JSON.stringify({ name: item.name, totalStock: desiredTotal }),
   });
   await loadCatalog(true);
@@ -600,7 +551,7 @@ async function runConcurrencyRace() {
     const cards = (res.data.results || []).map((r) => {
       const c = el('div', null, `race-card ${r.won ? 'won' : 'lost'}`);
       c.append(
-        el('strong', `${r.actor}: ${r.won ? '✅ GIỮ ĐƯỢC HÀNG (201)' : '❌ HẾT HÀNG (409)'}`),
+        el('strong', `${r.actor}: ${r.won ? 'Giữ được hàng' : 'Không giữ được hàng'} (${r.status})`),
         el('div', `Bản sao: ${r.servedBy || '—'} · ${r.won ? r.reservationId : r.error}`)
       );
       if (r.won && r.reservationId) {
@@ -618,12 +569,12 @@ async function runConcurrencyRace() {
       return c;
     });
     box.replaceChildren(...cards);
-    const winner = (res.data.results || []).find((r) => r.won);
+    const winners = (res.data.results || []).filter((r) => r.won);
     showToast(
-      `Kết quả tranh mua ${item.sku}: ${winner ? winner.actor + ' thắng' : 'Cả 2 hết hàng'}`,
-      'Xem 2 luồng song song tranh khóa FileStore trên Web 2!',
+      `Tranh mua ${item.sku}: ${winners.length}/2 khách giữ được hàng`,
+      'Mở sơ đồ xử lý để xem hai yêu cầu đồng thời.',
       'ok',
-      winner?.flowId
+      winners[0]?.flowId
     );
   } finally {
     $('btn-run-race').disabled = false;
@@ -662,6 +613,7 @@ async function submitOrderCheckout(existingEntry = null) {
     'idempotency-key': idempotencyKey,
   };
   if (dropFirst) headers['x-demo-drop-response'] = '1';
+  if (existingEntry) headers['x-demo-retry'] = '1';
 
   const res = await callApi('/api/orders', {
     method: 'POST',
@@ -672,6 +624,7 @@ async function submitOrderCheckout(existingEntry = null) {
 
   if (res.status === 502 && res.data.error === 'demo_response_lost') {
     const entry = {
+      flowId: res.flowId,
       orderId: null,
       state: 'CHƯA RÕ KẾT QUẢ (Rớt mạng 502)',
       uncertain: true,
@@ -682,8 +635,8 @@ async function submitOrderCheckout(existingEntry = null) {
     };
     state.sessionOrders.unshift(entry);
     state.cart.clear();
+    state.serverQuote = null;
     renderCart();
-    toggleCart(false);
     renderOrders();
     showToast(
       'Mất phản hồi mạng tại Client (502 mô phỏng)',
@@ -707,12 +660,13 @@ async function submitOrderCheckout(existingEntry = null) {
   const ord = res.data;
   let ledger = null;
   if (ord.orderId) {
-    const lRes = await callApi(`/api/payments/_ledger?orderId=${encodeURIComponent(ord.orderId)}`);
+    const lRes = await callApi(`/api/payments/_ledger?orderId=${encodeURIComponent(ord.orderId)}&flow=${res.flowId}`);
     if (lRes.ok) ledger = lRes.data;
   }
 
   if (existingEntry) {
     Object.assign(existingEntry, {
+      flowId: res.flowId,
       orderId: ord.orderId,
       state: ord.state,
       failureReason: ord.failureReason,
@@ -724,6 +678,7 @@ async function submitOrderCheckout(existingEntry = null) {
     });
   } else {
     state.sessionOrders.unshift({
+      flowId: res.flowId,
       orderId: ord.orderId,
       state: ord.state,
       failureReason: ord.failureReason,
@@ -738,7 +693,6 @@ async function submitOrderCheckout(existingEntry = null) {
     state.cart.clear();
     state.serverQuote = null;
     renderCart();
-    toggleCart(false);
   }
 
   renderOrders();
@@ -762,7 +716,7 @@ function renderOrders() {
   const nodes = state.sessionOrders.map((o) => {
     const row = el('div', null, 'order-item');
     const left = el('div');
-    const badgeClass = o.state === 'COMPLETED' ? 'good' : o.uncertain ? 'warn' : 'bad';
+    const badgeClass = o.state.startsWith('COMPLETED') ? 'good' : o.uncertain ? 'warn' : 'bad';
     const head = el('div', null, 'row-gap');
     head.append(
       el('strong', o.orderId || 'Đơn chưa rõ mã (Mất kết nối)'),
@@ -778,10 +732,15 @@ function renderOrders() {
     left.append(el('div', details || 'Bấm gửi lại cùng khóa để nhận lại kết quả đơn an toàn.', 'muted'));
 
     const right = el('div', null, 'row-gap');
-    const retryBtn = el('button', '🔁 Gửi lại cùng Idempotency-Key', 'secondary-btn');
+    const retryBtn = el('button', 'Gửi lại cùng khóa', 'secondary-btn');
     retryBtn.type = 'button';
     retryBtn.onclick = () => submitOrderCheckout(o);
-    right.append(retryBtn);
+    const log = el('a', 'Xem nhật ký', 'order-log');
+    log.href = `${state.monitorUrl}/?flow=${encodeURIComponent(o.flowId)}#log`;
+    log.target = '_blank';
+    log.rel = 'noopener';
+    right.append(log);
+    if (o.payload) right.append(retryBtn);
 
     row.append(left, right);
     return row;
@@ -791,66 +750,32 @@ function renderOrders() {
 }
 
 // Seller Center Management
-function renderSellerProducts() {
-  const tbody = $('seller-products-body');
-  const rows = state.products.map((p) => {
-    const tr = el('tr');
-    tr.append(
-      el('td', p.sku),
-      el('td', p.name),
-      el('td', `${p.availableStock} khả dụng / ${p.totalStock} tồn / ${p.reservedStock} giữ / ${p.soldStock} bán`)
-    );
-
-    const priceTd = el('td');
-    const priceWrap = el('div', null, 'inline-edit');
-    const priceInput = el('input');
-    priceInput.type = 'number';
-    priceInput.min = '0';
-    priceInput.step = '1000';
-    priceInput.value = String(p.unitPrice);
-    const priceBtn = el('button', 'Lưu giá', 'secondary-btn');
-    priceBtn.type = 'button';
-    priceBtn.onclick = async () => {
-      const unitPrice = Number(priceInput.value);
-      const res = await callApi(`/api/pricing/prices/${encodeURIComponent(p.sku)}`, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: p.name, unitPrice, currency: p.currency || 'VND' }),
-      });
-      await loadCatalog(true);
-      if (res.ok) showToast(`Đã đổi giá ${p.sku} → ${formatMoney(unitPrice)}`, `Qua ${res.servedBy || 'pricing'}`, 'ok', res.flowId);
-      else showToast('Lỗi đổi giá', res.data.error || `HTTP ${res.status}`, 'error', res.flowId);
-    };
-    priceWrap.append(priceInput, priceBtn);
-    priceTd.append(priceWrap);
-
-    const stockTd = el('td');
-    const stockWrap = el('div', null, 'inline-edit');
-    const stockInput = el('input');
-    stockInput.type = 'number';
-    stockInput.min = '0';
-    stockInput.step = '1';
-    stockInput.value = String(p.totalStock);
-    const stockBtn = el('button', 'Lưu kho', 'ghost-btn');
-    stockBtn.type = 'button';
-    stockBtn.onclick = async () => {
-      const totalStock = Number(stockInput.value);
-      const res = await callApi(`/api/inventory/stock/${encodeURIComponent(p.sku)}`, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: p.name, totalStock }),
-      });
-      await loadCatalog(true);
-      if (res.ok) showToast(`Đã cập nhật kho ${p.sku} = ${totalStock}`, `Qua ${res.servedBy || 'inventory'}`, 'ok', res.flowId);
-      else showToast('Lỗi cập nhật kho', res.data.error || `HTTP ${res.status}`, 'error', res.flowId);
-    };
-    stockWrap.append(stockInput, stockBtn);
-    stockTd.append(stockWrap);
-
-    tr.append(priceTd, stockTd);
-    return tr;
-  });
-  tbody.replaceChildren(...rows);
+function openEditor(field) {
+  const p = state.products.find((item) => item.sku === $('seller-sku').value);
+  if (!p) return;
+  const price = field === 'unitPrice';
+  $('edit-title').textContent = price ? 'Cập nhật giá' : 'Điều chỉnh kho';
+  $('edit-summary').textContent = `${p.sku} · ${displayName(p)} — Còn ${p.availableStock}, đang giữ ${p.reservedStock}, đã bán ${p.soldStock}`;
+  $('edit-label').textContent = price ? 'Đơn giá (VND)' : 'Tổng tồn kho';
+  $('edit-value').value = p[field];
+  $('edit-value').step = price ? '1000' : '1';
+  $('edit-form').onsubmit = async (event) => {
+    event.preventDefault();
+    const value = Number($('edit-value').value);
+    const endpoint = price ? 'pricing/prices' : 'inventory/stock';
+    const body = { name: p.name, [field]: value };
+    if (price) body.currency = p.currency || 'VND';
+    const res = await callApi(`/api/${endpoint}/${encodeURIComponent(p.sku)}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    $('edit-dialog').close();
+    await loadCatalog(true);
+    if (res.ok) showToast(`Đã cập nhật ${p.sku}`, price ? formatMoney(value) : `Tồn kho: ${value}`, 'ok', res.flowId);
+    else showToast('Không thể cập nhật', res.data.error || `HTTP ${res.status}`, 'error', res.flowId);
+  };
+  $('edit-dialog').showModal();
 }
 
 async function loadSellerReservations(silent = false) {
@@ -892,10 +817,10 @@ function renderSellerReservations() {
     const actTd = el('td');
     if (r.status === 'ACTIVE' || r.status === 'RESERVED') {
       const wrap = el('div', null, 'row-gap');
-      const cBtn = el('button', 'Confirm', 'secondary-btn');
+      const cBtn = el('button', 'Xác nhận', 'secondary-btn');
       cBtn.type = 'button';
       cBtn.onclick = () => actOnReservation(r.reservationId, 'confirm');
-      const rBtn = el('button', 'Release', 'ghost-btn');
+      const rBtn = el('button', 'Nhả hàng', 'ghost-btn');
       rBtn.type = 'button';
       rBtn.onclick = () => actOnReservation(r.reservationId, 'release');
       wrap.append(cBtn, rBtn);
@@ -910,46 +835,70 @@ function renderSellerReservations() {
 }
 
 // Event Listeners
-$('tab-shop').onclick = () => {
-  $('tab-shop').classList.add('active');
-  $('tab-seller').classList.remove('active');
-  $('view-shop').hidden = false;
-  $('view-seller').hidden = true;
+for (const dialog of document.querySelectorAll('dialog')) {
+  if (dialog.id === 'checkout-dialog') continue;
+  dialog.querySelector('.close').onclick = () => dialog.close();
+  dialog.onclose = () => {
+    if (dialog.contains($('toast-bar'))) {
+      $('toast-bar').hidden = true;
+      document.body.append($('toast-bar'));
+    }
+  };
+}
+$('toast-bar').querySelector('.close').onclick = () => { $('toast-bar').hidden = true; };
+$('edit-price').onclick = () => openEditor('unitPrice');
+$('edit-stock').onclick = () => openEditor('totalStock');
+$('add-product').onclick = () => $('add-dialog').showModal();
+$('show-reservations').onclick = () => {
+  $('reservations-dialog').showModal();
+  loadSellerReservations(false);
 };
-
-$('tab-seller').onclick = () => {
-  $('tab-seller').classList.add('active');
-  $('tab-shop').classList.remove('active');
-  $('view-seller').hidden = false;
-  $('view-shop').hidden = true;
-  renderSellerProducts();
-  loadSellerReservations(true);
-};
-
+let searchTimer;
+function recordSearch() {
+  clearTimeout(searchTimer);
+  recordAction({ actionType: 'search_filter', filter: state.filter,
+    resultCount: $('product-grid').querySelectorAll('article').length });
+}
 $('search-input').oninput = (e) => {
   state.search = e.target.value;
   renderProducts();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(recordSearch, 350);
+};
+$('search-wrap').onsubmit = (event) => {
+  event.preventDefault();
+  recordSearch();
+  $('catalog').scrollIntoView({ block: 'start' });
 };
 
-for (const chip of document.querySelectorAll('.chip')) {
+const chips = document.querySelectorAll('.chip');
+for (const chip of chips) {
   chip.onclick = () => {
-    for (const c of document.querySelectorAll('.chip')) c.classList.remove('active');
-    chip.classList.add('active');
+    for (const c of chips) c.setAttribute('aria-pressed', String(c === chip));
     state.filter = chip.dataset.filter;
     renderProducts();
+    recordSearch();
   };
 }
 
-$('flash-sku').onchange = () => renderFlashBanner();
+$('flash-product-name').onclick = () => $('flash-dialog').showModal();
+$('flash-sku').onchange = () => {
+  $('race-result').hidden = true;
+  renderFlashBanner();
+  renderProducts();
+};
 $('btn-prep-last').onclick = () => prepareLastStock();
 $('btn-run-race').onclick = () => runConcurrencyRace();
 $('btn-sync').onclick = () => loadCatalog(false);
-$('btn-cart-toggle').onclick = () => toggleCart(true);
-$('btn-cart-close').onclick = () => toggleCart(false);
-$('cart-backdrop').onclick = () => toggleCart(false);
 $('btn-quote-cart').onclick = () => quoteCartOnServer();
 $('btn-hold-cart').onclick = () => holdWholeCart();
-$('btn-checkout-order').onclick = () => submitOrderCheckout();
+$('btn-checkout-order').onclick = startPayment;
+$('run-saga').onclick = () => $('saga-dialog').showModal();
+$('saga-form').onsubmit = (event) => {
+  event.preventDefault();
+  $('saga-dialog').close();
+  submitOrderCheckout();
+};
 $('btn-refresh-res').onclick = () => loadSellerReservations(false);
 $('res-status-filter').onchange = () => loadSellerReservations(false);
 
@@ -959,16 +908,18 @@ $('add-product-form').onsubmit = async (e) => {
   const name = $('new-name').value.trim();
   const unitPrice = Number($('new-price').value);
   const totalStock = Number($('new-stock').value);
+  const headers = { 'content-type': 'application/json', 'x-demo-product': randomKey('product') };
   const pRes = await callApi(`/api/pricing/prices/${encodeURIComponent(sku)}`, {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
+    headers,
     body: JSON.stringify({ name, unitPrice, currency: 'VND' }),
   });
   const sRes = await callApi(`/api/inventory/stock/${encodeURIComponent(sku)}`, {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
+    headers,
     body: JSON.stringify({ name, totalStock }),
   });
+  $('add-dialog').close();
   await loadCatalog(true);
   if (pRes.ok && sRes.ok) {
     $('new-sku').value = '';
@@ -983,23 +934,168 @@ $('add-product-form').onsubmit = async (e) => {
 function connectLiveStream() {
   const es = new EventSource('/api/stream');
   es.onopen = () => {
-    $('live-badge').textContent = '● Trực tiếp';
-    $('live-badge').classList.remove('offline');
+    $('live-badge').hidden = true;
   };
   es.addEventListener('backend_event', (msg) => {
     const ev = JSON.parse(msg.data);
+    if (payment?.reservationId && ev.reservationId === payment.reservationId && !payment.busy) {
+      const status = { 'inventory.expired': 'EXPIRED', 'inventory.released': 'RELEASED',
+        'inventory.confirmed': 'CONFIRMED' }[ev.type];
+      if (status) finishPayment(payment, status, payment.flowId);
+    }
     if (ev.type.startsWith('pricing.') || ev.type.startsWith('inventory.') || ev.type.startsWith('order.')) {
       loadCatalog(true);
-      if (!$('view-seller').hidden) loadSellerReservations(true);
+      if ($('reservations-dialog').open) loadSellerReservations(true);
     }
   });
   es.onerror = () => {
-    $('live-badge').textContent = '● Đang kết nối lại...';
-    $('live-badge').classList.add('offline');
+    $('live-badge').hidden = false;
   };
 }
 
+// The quote flow ID links Pricing and Inventory in the monitor without sending
+// customer details or changing the services' reservation contract.
+const paymentDialog = $('checkout-dialog');
+const storageKey = 'pt-mall.pending-payment';
+let payment = null;
+
+async function startPayment() {
+  if (payment || !state.cart.size) return;
+  payment = { preparing: true };
+  renderCart();
+  $('view-shop').inert = $('cart').inert = true;
+  try {
+    const quote = await quoteCartOnServer();
+    if (!quote) return;
+    const items = quote.data.items.map(({ sku, quantity }) => ({ sku, quantity }));
+    const orderId = 'ord_checkout_' + quote.flowId;
+    const res = await callApi('/api/inventory/reservations', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': randomKey('checkout') },
+      body: JSON.stringify({ orderId, items, ttlSeconds: 60 }),
+    });
+    if (!res.ok) {
+      showToast('Không thể giữ đủ hàng', res.data.error || 'Vui lòng kiểm tra lại giỏ hàng.', 'error', res.flowId);
+      return;
+    }
+    openPayment({
+      orderId, items: quote.data.items, totalAmount: quote.data.totalAmount,
+      currency: quote.data.currency, reservationId: res.data.reservationId,
+      expiresAt: Date.parse(res.data.expiresAt), flowId: res.flowId,
+    });
+  } catch {
+    showToast('Không mở được phiên thanh toán', 'Vui lòng kiểm tra kết nối và tồn kho.', 'error');
+  } finally {
+    if (payment?.preparing) payment = null;
+    $('view-shop').inert = $('cart').inert = false;
+    renderCart();
+    loadCatalog(true);
+  }
+}
+
+function openPayment(session) {
+  payment = session;
+  sessionStorage.setItem(storageKey, JSON.stringify(session));
+  $('payment-lines').replaceChildren(...session.items.map((item) => {
+    const row = el('div', null, 'payment-line');
+    const product = state.products.find((p) => p.sku === item.sku);
+    row.append(productImage(item.sku), el('span', `${product ? displayName(product) : item.sku} × ${item.quantity}`),
+      el('strong', formatMoney(item.unitPrice * item.quantity, session.currency)));
+    return row;
+  }));
+  $('payment-total').textContent = formatMoney(session.totalAmount, session.currency);
+  $('payment-message').textContent = 'Thanh toán mô phỏng. Xác nhận sẽ trừ kho, không thu tiền thật.';
+  $('pay-now').disabled = $('cancel-payment').disabled = false;
+  $('toast-bar').hidden = true;
+  paymentDialog.showModal();
+  tickPayment();
+}
+
+function finishPayment(session, status, flowId) {
+  if (payment !== session) return;
+  payment = null;
+  sessionStorage.removeItem(storageKey);
+  paymentDialog.close();
+  if (status === 'CONFIRMED') {
+    state.cart.clear();
+    state.serverQuote = null;
+    state.sessionOrders.unshift({ ...session, state: 'COMPLETED · Mô phỏng', flowId });
+    renderOrders();
+  }
+  renderCart();
+  // A stock read also sweeps expired reservations. Do not send a second
+  // release after TTL, which would mislabel expiry as a manual cancellation.
+  loadCatalog(true);
+  const title = { CONFIRMED: 'Đã xác nhận mua', EXPIRED: 'Đã hết thời gian thanh toán', RELEASED: 'Đã hủy đơn' };
+  showToast(title[status], status === 'CONFIRMED' ? formatMoney(session.totalAmount, session.currency)
+    : 'Phiên giữ hàng đã kết thúc. Giỏ hàng của bạn vẫn được giữ nguyên.', 'ok', flowId || session.flowId);
+}
+
+function tickPayment() {
+  if (!payment?.reservationId) return;
+  const seconds = Math.max(0, (payment.expiresAt - Date.now()) / 1000);
+  const left = Math.ceil(seconds);
+  $('payment-time').textContent = `0${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  $('payment-progress').value = seconds;
+  if (!left) {
+    if (payment.busy) paymentDialog.close();
+    else finishPayment(payment, 'EXPIRED');
+  }
+}
+
+async function resolvePayment(action) {
+  tickPayment();
+  const session = payment;
+  if (!session?.reservationId || session.busy) return;
+  session.busy = true;
+  $('pay-now').disabled = $('cancel-payment').disabled = true;
+  try {
+    const response = await callApi(`/api/inventory/reservations/${encodeURIComponent(session.reservationId)}/${action}`, {
+      method: 'POST', signal: AbortSignal.timeout(8000),
+    });
+    if (response.ok) return finishPayment(session, response.data.status, response.flowId);
+    if (response.data.error === 'reservation_expired') return finishPayment(session, 'EXPIRED', response.flowId);
+    if (response.data.error === 'reservation_released') return finishPayment(session, 'RELEASED', response.flowId);
+    throw new Error('reservation_failed');
+  } catch {
+    $('payment-message').textContent = 'Chưa xác nhận được kết quả. Kiểm tra nhật ký hoặc thử lại trên cùng phiên.';
+  } finally {
+    session.busy = false;
+    $('pay-now').disabled = $('cancel-payment').disabled = false;
+    tickPayment();
+  }
+}
+
+$('checkout-form').onsubmit = (event) => {
+  event.preventDefault();
+  resolvePayment('confirm');
+};
+$('cancel-payment').onclick = () => resolvePayment('release');
+paymentDialog.oncancel = (event) => {
+  event.preventDefault();
+  resolvePayment('release');
+};
+setInterval(tickPayment, 200);
+document.addEventListener('visibilitychange', tickPayment);
+
+async function restorePayment() {
+  const session = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+  if (!session) return;
+  state.cart = new Map(session.items.map((item) => [item.sku, item.quantity]));
+  renderCart();
+  const response = await callApi('/api/inventory/reservations?silent=1&orderId=' + encodeURIComponent(session.orderId));
+  const hold = response.data.reservations?.find((r) => r.reservationId === session.reservationId);
+  if (hold && ['ACTIVE', 'RESERVED'].includes(hold.status)) {
+    openPayment({ ...session, expiresAt: Date.parse(hold.expiresAt) });
+    renderCart();
+  } else if (response.ok) {
+    sessionStorage.removeItem(storageKey);
+    if (hold?.status === 'CONFIRMED') state.cart.clear();
+    renderCart();
+  }
+}
+
 await loadConfig();
-await loadCatalog(false);
-renderCart();
+await loadCatalog(true);
 connectLiveStream();
+await restorePayment();

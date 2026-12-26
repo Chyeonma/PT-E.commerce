@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PT-Mall · Sơ đồ xử lý và nhật ký đơn hàng · System Step Visualizer</title>
+  <link rel="stylesheet" href="/trace.css">
+  <script type="module" src="/trace.js"></script>
+</head>
+<body>
+  <header>
+    <nav class="wrap">
+      <a class="brand" href="/"><svg aria-hidden="true"><use href="/assets/icons.svg#shopping-bag"/></svg>PT-Mall</a>
+      <span class="crumb">/　Sơ đồ xử lý</span>
+      <a class="history-link" href="#history"><svg aria-hidden="true"><use href="/assets/icons.svg#history"/></svg>Lịch sử</a>
+      <span id="connection" role="status">Đang kết nối</span>
+      <a id="shop" class="button" href="http://127.0.0.1:4200"><svg aria-hidden="true"><use href="/assets/icons.svg#arrow-left"/></svg>Về sàn mua sắm</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <section id="spotlight" aria-label="Thao tác đang xem">
+      <div class="heading">
+        <div>
+          <h1 id="title">Sơ đồ xử lý</h1>
+          <p id="subtitle">Chọn một thao tác bên dưới hoặc thực hiện thao tác trên PT-Mall.</p>
+        </div>
+        <div class="controls">
+          <button id="previous" disabled>Bước trước</button>
+          <button id="next" disabled>Bước tiếp</button>
+          <button id="replay" class="primary" disabled>Phát lại</button>
+        </div>
+      </div>
+      <div id="pinned" hidden>
+        <span id="selection"></span>
+        <button id="resume">Theo dõi trực tiếp</button>
+      </div>
+      <div class="panel" id="diagram" hidden>
+        <div class="between"><h2>Các bước xử lý</h2><span id="progress"></span></div>
+        <div id="steps"></div>
+        <div id="explanation" hidden></div>
+        <div id="result"></div>
+        <div id="related" hidden></div>
+      </div>
+    </section>
+    <section class="block" id="actions">
+      <h2>Sơ đồ theo thao tác</h2>
+      <p>Mỗi hàng là một luồng độc lập, đọc từ trái sang phải.</p>
+      <div id="rows" class="panel"></div>
+    </section>
+    <section class="block" id="log" hidden>
+      <div class="between">
+        <h2>Nhật ký xử lý</h2>
+        <button id="download">Tải nhật ký JSON</button>
+      </div>
+      <p id="log-summary"></p>
+      <div class="panel">
+        <h3>Giải thích từng bước</h3>
+        <div id="step-log"></div>
+        <h3>Sự kiện đã ghi nhận</h3>
+        <div id="events"></div>
+      </div>
+    </section>
+    <section class="block" id="history">
+      <div class="between">
+        <h2>Lịch sử đơn hàng và thao tác</h2>
+        <a class="button" href="/system">Hệ thống &amp; FileStore ↗</a>
+      </div>
+      <p id="retention"></p>
+      <div class="panel">
+        <div class="filters">
+          <select id="kind" aria-label="Loại thao tác">
+            <option value="">Tất cả thao tác</option>
+            <option value="orders">Đơn đã đặt</option>
+            <option value="holds">Phiên giữ hàng</option>
+            <option value="errors">Có lỗi</option>
+          </select>
+          <input id="query" type="search" placeholder="Mã đơn, SKU, mã phiên hoặc thao tác" aria-label="Tìm lịch sử">
+          <input id="minimum" type="number" min="0" step="1000" placeholder="Giá trị từ (₫)" aria-label="Giá trị tối thiểu">
+          <select id="sort" aria-label="Sắp xếp">
+            <option value="time">Mới nhất</option>
+            <option value="price">Giá trị cao nhất</option>
+          </select>
+        </div>
+        <div id="records"></div>
+        <div class="between pages">
+          <span id="count"></span>
+          <div><button id="older">Trang trước</button><button id="newer">Trang sau</button></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

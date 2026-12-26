@@ -378,7 +378,96 @@ test('static UIs: Web 1 Storefront and Web 2 System Visualizer serve HTML, CSS, 
   assert.match(storefrontHtml, /PT-Mall/);
   assert.match(storefrontHtml, /Kênh Người Bán/);
 
+  for (const [type, assets] of [
+    ['image/jpeg', ['gpu.jpg', 'keyboard.jpg', 'mouse.jpg', 'monitor.jpg', 'dock.jpg']],
+    ['font/woff2', ['inter-latin.woff2', 'inter-vietnamese.woff2']],
+    ['image/svg+xml', ['icons.svg']],
+  ]) {
+    for (const asset of assets) {
+      const response = await fetch(`${storefrontUrl}/assets/${asset}`);
+      assert.equal(response.status, 200, asset);
+      assert.equal(response.headers.get('content-type'), type);
+      assert.ok((await response.arrayBuffer()).byteLength > 0);
+    }
+  }
+
   const monitorHtml = await (await fetch(`${monitorUrl}/`)).text();
   assert.match(monitorHtml, /System Step Visualizer/);
   assert.match(monitorHtml, /FileStore/);
+});
+
+test('history: concurrent orders keep the correct events, survive restart and omit private data', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-mall-history-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const historyFile = path.join(dir, 'history.jsonl');
+  const hub = createFlowHub({ maxFlows: 2, historyFile });
+  const a = hub.startFlow({ actionType: 'order_checkout', requestId: 'req_a', idempotencyKey: 'secret-key' });
+  const b = hub.startFlow({ actionType: 'order_checkout', requestId: 'req_b' });
+  for (const orderId of ['ord_a', 'ord_b', 'ord_a']) {
+    hub.ingestBackendEvent({ type: 'gateway.routed', service: 'pricing-service', orderId, token: 'secret-token' });
+  }
+  hub.ingestBackendEvent({ type: 'gateway.routing', requestId: 'req_a', instanceId: 'order-a' });
+  hub.completeFlow(b.flowId, { orderId: 'ord_b', orderState: 'FAILED', failureReason: 'payment_declined', httpStatus: 201 });
+  hub.completeFlow(a.flowId, {
+    orderId: 'ord_a', orderState: 'COMPLETED', httpStatus: 201, totalAmount: 1500000,
+    items: [{ sku: 'P1', quantity: 1, unitPrice: 1500000, token: 'secret-item' }],
+    history: [{ state: 'CREATED', at: new Date().toISOString(), note: 'secret-note' }],
+    customerId: 'secret-customer', payment: { token: 'secret-card' },
+  });
+  hub.ingestBackendEvent({ type: 'order.completed', orderId: 'ord_a' });
+  const extra = hub.startFlow({ actionType: 'catalog_load' });
+  hub.completeFlow(extra.flowId, { httpStatus: 200 });
+  await hub.close();
+
+  assert.doesNotMatch(fs.readFileSync(historyFile, 'utf8'), /secret-/);
+  const restored = createFlowHub({ historyFile });
+  const first = restored.getFlow(a.flowId);
+  assert.equal(first.backendEvents.length, 4);
+  assert.ok(first.backendEvents.every((e) => e.orderId === 'ord_a' || e.requestId === 'req_a'));
+  assert.equal(first.history[0].state, 'CREATED');
+  assert.deepEqual(first.items, [{ sku: 'P1', quantity: 1, unitPrice: 1500000 }]);
+  assert.equal(restored.getFlow(b.flowId).status, 'failed');
+  assert.equal(restored.getFlow(b.flowId).backendEvents.length, 1);
+  assert.equal(restored.archive.list().length, 3);
+  await restored.close();
+});
+
+test('monitor: client-only actions, confirmed totals, expiry and history detail', async (t) => {
+  const { storefrontUrl, monitorUrl, hub } = await setupReplicatedBackend(t);
+  const post = (path, body) => fetch(storefrontUrl + path, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.equal((await post('/api/actions', { actionType: 'order_checkout' })).status, 400);
+  assert.equal((await post('/api/actions', {
+    actionType: 'search_filter', query: 'secret-search', filter: 'low', resultCount: 1,
+  })).status, 204);
+  assert.equal((await post('/api/actions', {
+    actionType: 'cart_edit', sku: 'P1', quantity: 1, previousQuantity: 0, totalAmount: 1500000,
+  })).status, 204);
+  const quote = await post('/api/pricing/quote', { items: [{ productId: 'P1', quantity: 1 }, { productId: 'P2', quantity: 1 }] });
+  const id = quote.headers.get('x-flow-id');
+  const detail = await (await fetch(monitorUrl + '/api/flows/' + id)).json();
+  assert.equal(detail.totalAmount, 2350000);
+  assert.deepEqual(detail.items.map((i) => i.unitPrice), [1500000, 850000]);
+  assert.equal(detail.steps.length, 5);
+  hub.ingestBackendEvent({ type: 'inventory.expired', reservationId: 'rsv_test', count: 1 });
+  const { flows } = await (await fetch(monitorUrl + '/api/history')).json();
+  assert.doesNotMatch(JSON.stringify(flows), /secret-search/);
+  assert.deepEqual(flows.map((f) => f.actionType), ['search_filter', 'cart_edit', 'cart_quote', 'ttl_expired']);
+  assert.equal(flows[3].reservationId, 'rsv_test');
+  for (const asset of ['/system', '/trace.js', '/trace.css', '/assets/icons.svg', '/assets/inter-vietnamese.woff2']) {
+    assert.equal((await fetch(monitorUrl + asset)).status, 200, asset);
+  }
+});
+
+test('monitor: a pending checkout follows reconciliation without changing its HTTP response', async () => {
+  const hub = createFlowHub();
+  const flow = hub.startFlow({ actionType: 'order_checkout' });
+  hub.completeFlow(flow.flowId, { httpStatus: 202, orderId: 'ord_pending', orderState: 'PAYMENT_PENDING' });
+  hub.ingestBackendEvent({ type: 'order.paid', orderId: 'ord_pending' });
+  hub.ingestBackendEvent({ type: 'order.completed', orderId: 'ord_pending' });
+  hub.ingestBackendEvent({ type: 'order.priced', orderId: 'ord_pending' });
+  assert.equal(hub.getFlow(flow.flowId).orderState, 'COMPLETED');
+  assert.equal(hub.getFlow(flow.flowId).httpStatus, 202);
+  await hub.close();
 });

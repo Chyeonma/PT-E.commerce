@@ -1,6 +1,8 @@
 'use strict';
 
 const { ACTION_CATALOG, buildFlowSteps } = require('./step-mapper');
+const { randomUUID } = require('node:crypto');
+const { createHistory } = require('./history');
 
 const ALLOWED_EVENT_TYPES = new Set([
   'registry.registered', 'registry.deregistered', 'registry.expired',
@@ -17,11 +19,14 @@ const SAFE_FLOW_STRINGS = [
   'orderId', 'reservationId', 'sku', 'servedBy', 'pricingServedBy',
   'inventoryServedBy', 'gatewayService', 'errorCode', 'orderState',
   'failureReason', 'summary', 'raceGroupId',
+  'currency', 'intent', 'filter', 'paymentStatus', 'groupId',
 ];
 
 const SAFE_FLOW_INTS = [
   'quantity', 'ttlSeconds', 'expiresAt', 'gatewayAttempts',
   'httpStatus', 'durationMs', 'startedAt', 'completedAt',
+  'totalAmount', 'unitPrice', 'totalStock', 'availableStock', 'previousQuantity',
+  'resultCount', 'charges', 'refunds', 'clientStatus', 'ledgerAt',
 ];
 
 function sanitizeBackendEvent(input) {
@@ -63,17 +68,35 @@ function sanitizeFlowPatch(input = {}) {
     }
   }
   if (typeof input.replayed === 'boolean') out.replayed = input.replayed;
+  if (Array.isArray(input.items)) {
+    out.items = input.items.slice(0, 50).flatMap((item) => {
+      const sku = item?.sku ?? item?.productId;
+      if (typeof sku !== 'string' || !/^[\w-]{1,64}$/.test(sku)) return [];
+      const quantity = Number.isSafeInteger(item.quantity) ? item.quantity : 1;
+      const line = { sku, quantity };
+      if (Number.isFinite(item.unitPrice) && item.unitPrice >= 0) line.unitPrice = item.unitPrice;
+      return [line];
+    });
+  }
+  if (Array.isArray(input.history)) {
+    out.history = input.history.flatMap((entry) => {
+      const at = Date.parse(entry?.at);
+      if (!Number.isFinite(at) || !/^[A-Z_]{1,40}$/.test(entry?.state)) return [];
+      return [{ at, state: entry.state }];
+    });
+  }
   if (input.hasIdempotencyKey === true || (typeof input.idempotencyKey === 'string' && input.idempotencyKey.trim().length > 0)) {
     out.hasIdempotencyKey = true;
   }
   return out;
 }
 
-function createFlowHub({ maxFlows = 80, maxEvents = 300 } = {}) {
+function createFlowHub({ maxFlows = 80, maxEvents = 300, historyFile } = {}) {
+  const archive = createHistory(historyFile);
   const subscribers = new Set();
   const flows = [];
   const events = [];
-  let flowSeq = 0;
+  const unmatched = new Set();
   let eventSeq = 0;
   let keepAliveTimer = null;
   let upstreamAbort = null;
@@ -83,10 +106,10 @@ function createFlowHub({ maxFlows = 80, maxEvents = 300 } = {}) {
   function broadcast(eventName, payload) {
     const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
     for (const res of subscribers) {
-      if (!res.write(frame)) {
+      if (res.writableLength > 1024 * 1024) {
         res.destroy();
         subscribers.delete(res);
-      }
+      } else res.write(frame);
     }
   }
 
@@ -99,10 +122,9 @@ function createFlowHub({ maxFlows = 80, maxEvents = 300 } = {}) {
 
   function startFlow(meta = {}) {
     const clean = sanitizeFlowPatch(meta);
-    const actionType = ACTION_CATALOG[clean.actionType] ? clean.actionType : 'catalog_load';
+    const actionType = Object.hasOwn(ACTION_CATALOG, clean.actionType) ? clean.actionType : 'catalog_load';
     const flow = {
-      flowId: `flow_${++flowSeq}`,
-      actionType,
+      flowId: `flow_${randomUUID()}`,
       label: clean.label || ACTION_CATALOG[actionType].title,
       focus: ACTION_CATALOG[actionType].focus,
       status: 'running',
@@ -111,22 +133,27 @@ function createFlowHub({ maxFlows = 80, maxEvents = 300 } = {}) {
       hasIdempotencyKey: Boolean(clean.hasIdempotencyKey),
       backendEvents: [],
       ...clean,
+      actionType,
     };
     flows.push(flow);
-    if (flows.length > maxFlows) flows.shift();
+    if (flows.length > maxFlows) {
+      const index = flows.findIndex((f) => f.status !== 'running');
+      if (index !== -1) flows.splice(index, 1);
+    }
     const view = serializeFlow(flow);
     broadcast('flow', view);
     return view;
   }
 
   function findFlow(flowId) {
-    return flows.find((f) => f.flowId === flowId) || null;
+    return flows.find((f) => f.flowId === flowId) || archive.get(flowId) || null;
   }
 
   function updateFlow(flowId, patch = {}) {
     const flow = findFlow(flowId);
     if (!flow) return null;
     Object.assign(flow, sanitizeFlowPatch(patch));
+    if (flow.completedAt) archive.save(flow);
     const view = serializeFlow(flow);
     broadcast('flow', view);
     return view;
@@ -145,34 +172,63 @@ function createFlowHub({ maxFlows = 80, maxEvents = 300 } = {}) {
       (typeof flow.httpStatus === 'number' && flow.httpStatus >= 400) ||
       flow.orderState === 'FAILED';
     flow.status = isError ? 'failed' : 'completed';
+    attachPending(flow);
+    if (flow.httpStatus === 202) reconcileOrder(flow);
+    archive.save(flow);
     const view = serializeFlow(flow);
     broadcast('flow', view);
     return view;
   }
 
-  function correlateEventToFlow(event) {
-    for (let i = flows.length - 1; i >= 0; i -= 1) {
-      const f = flows[i];
-      const byReq = event.requestId && f.requestId && event.requestId === f.requestId;
-      const byOrder = event.orderId && f.orderId && event.orderId === f.orderId;
-      const byRes = event.reservationId && f.reservationId && event.reservationId === f.reservationId;
-      const activeSaga =
-        f.actionType === 'order_checkout' &&
-        f.status === 'running' &&
-        (event.orderId || ['pricing-service', 'inventory-service', 'payment-service', 'order-service'].includes(event.service));
-      if (byReq || byOrder || byRes || activeSaga) {
-        if (!f.orderId && event.orderId && f.actionType === 'order_checkout') {
-          f.orderId = event.orderId;
-        }
-        if (!f.reservationId && event.reservationId) {
-          f.reservationId = event.reservationId;
-        }
-        f.backendEvents.push(event);
-        if (f.backendEvents.length > 40) f.backendEvents.shift();
-        return f;
-      }
+  // Order's downstream requests carry X-Order-Id, but the outer HTTP response
+  // may be the first time we learn that ID. Never guess from a running checkout.
+  function related(f, e) {
+    if (f.replayed || e.at < f.startedAt) return false;
+    if (e.reservationId && e.reservationId === f.reservationId && !e.requestId) return true;
+    if (!e.orderId || e.orderId !== f.orderId) return false;
+    if (f.actionType === 'order_checkout') return e.operation !== 'create' && e.operation !== 'lookup';
+    return !e.requestId && e.type.startsWith('inventory.');
+  }
+
+  function attachPending(flow) {
+    if (!flow.orderId && !flow.reservationId) return;
+    for (const event of unmatched) {
+      if (!related(flow, event)) continue;
+      unmatched.delete(event);
+      flow.backendEvents.push(event);
     }
-    return null;
+    flow.backendEvents.sort((a, b) => a.id - b.id);
+  }
+
+  // A 202 closes the HTTP call, not the order. Keep the original HTTP result
+  // and advance the displayed state only when the order service emits it.
+  function reconcileOrder(flow) {
+    if (flow.actionType !== 'order_checkout') return;
+    const progress = ['CREATED', 'PRICED', 'RESERVED', 'PAYMENT_PENDING', 'PAID', 'REFUND_PENDING'];
+    const terminal = ['FAILED', 'COMPLETED', 'REFUNDED'];
+    for (const event of flow.backendEvents) {
+      if (!event.type.startsWith('order.') || terminal.includes(flow.orderState)) continue;
+      const next = event.type.slice(6).toUpperCase();
+      if (!terminal.includes(next) && progress.indexOf(next) <= progress.indexOf(flow.orderState)) continue;
+      flow.orderState = next;
+      if (next === 'FAILED') flow.status = 'failed';
+    }
+  }
+
+  function correlateEventToFlow(event) {
+    const match = (event.requestId && flows.find((f) => f.requestId === event.requestId))
+      || flows.findLast((f) => related(f, event));
+    if (!match) {
+      if (event.orderId || event.reservationId) unmatched.add(event);
+      return null;
+    }
+    if (match.actionType === 'order_checkout' && event.orderId) match.orderId = event.orderId;
+    if (event.reservationId) match.reservationId = event.reservationId;
+    match.backendEvents.push(event);
+    attachPending(match);
+    if (match.httpStatus === 202) reconcileOrder(match);
+    if (match.completedAt) archive.save(match);
+    return match;
   }
 
   function ingestBackendEvent(rawEvent) {
@@ -180,8 +236,21 @@ function createFlowHub({ maxFlows = 80, maxEvents = 300 } = {}) {
     if (!event) return null;
     event.id = ++eventSeq;
     events.push(event);
-    if (events.length > maxEvents) events.shift();
+    if (events.length > maxEvents) unmatched.delete(events.shift());
     broadcast('backend_event', event);
+
+    if (event.type === 'inventory.expired') {
+      const source = event.reservationId && flows.findLast((f) => f.reservationId === event.reservationId);
+      if (source?.actionType === 'ttl_expired') return event;
+      const expiry = startFlow({
+        actionType: 'ttl_expired', reservationId: event.reservationId, startedAt: event.at,
+        orderId: source?.orderId, items: source?.items, sku: source?.sku, quantity: source?.quantity,
+        resultCount: event.count, ttlSeconds: source?.ttlSeconds,
+      });
+      findFlow(expiry.flowId).backendEvents.push(event);
+      completeFlow(expiry.flowId, { completedAt: event.at, summary: 'Kho đã trả hàng hết hạn về số lượng khả dụng.' });
+      return event;
+    }
 
     const matchedFlow = correlateEventToFlow(event);
     if (matchedFlow) {
@@ -251,7 +320,10 @@ function createFlowHub({ maxFlows = 80, maxEvents = 300 } = {}) {
           const eventType = eventLine ? eventLine.slice(7).trim() : 'message';
           const parsed = JSON.parse(dataLine.slice(6));
           if (eventType === 'history' && Array.isArray(parsed)) {
-            for (const item of parsed.slice(-50)) ingestBackendEvent(item);
+            const previous = events.at(-1)?.at ?? 0;
+            for (const item of parsed.slice(-50)) {
+              if (item.at > previous) ingestBackendEvent(item);
+            }
           } else if (parsed && typeof parsed === 'object') {
             ingestBackendEvent(parsed);
           }
@@ -274,6 +346,7 @@ function createFlowHub({ maxFlows = 80, maxEvents = 300 } = {}) {
     if (keepAliveTimer) clearInterval(keepAliveTimer);
     for (const sub of subscribers) sub.end();
     subscribers.clear();
+    return archive.flush();
   }
 
   return {
@@ -284,6 +357,11 @@ function createFlowHub({ maxFlows = 80, maxEvents = 300 } = {}) {
     subscribeSse,
     listFlows,
     listEvents,
+    archive,
+    getFlow: (id) => {
+      const flow = findFlow(id);
+      return flow ? serializeFlow(flow) : null;
+    },
     connectUpstreamSse,
     close,
   };

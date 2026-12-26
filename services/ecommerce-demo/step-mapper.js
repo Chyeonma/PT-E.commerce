@@ -1,6 +1,9 @@
 'use strict';
 
 const ACTION_CATALOG = {
+  search_filter: { title: 'Tìm kiếm và lọc', category: 'local', focus: 'client' },
+  cart_edit: { title: 'Thay đổi giỏ hàng', category: 'local', focus: 'client' },
+  ttl_expired: { title: 'Hết hạn giữ hàng', category: 'local', focus: 'person2' },
   catalog_load: {
     title: 'Đồng bộ danh mục Giá & Tồn kho',
     focus: 'person2',
@@ -470,7 +473,7 @@ function buildOrderSagaSteps(flow) {
       owner: 'Người 3',
       title: 'Order Orchestrator khởi chạy quy trình Saga',
       detail: orderReplica
-        ? `${orderReplica} tạo đơn & giữ lease điều phối trên PostgreSQL`
+        ? `${orderReplica} kiểm tra khóa và trạng thái đơn trước khi điều phối`
         : 'Chờ Order Service điều phối',
       instanceId: orderReplica,
       layers: null,
@@ -531,10 +534,10 @@ function buildOrderSagaSteps(flow) {
       id: 'postgres',
       tier: 'storage',
       owner: 'Người 2 & 3',
-      title: 'Hoàn tất trạng thái PostgreSQL & Shared FileStore',
+      title: 'Ghi nhận kết quả đơn hàng',
       detail: flow.replayed
         ? `Idempotent-Replayed: true · Trả đơn ${orderState || 'COMPLETED'} đã lưu, không trừ tiền/kho lần 2`
-        : `Đơn kết thúc ở trạng thái ${orderState || (flow.status === 'failed' ? 'FAILED' : 'COMPLETED')}`,
+        : `Trạng thái đơn: ${orderState || 'chưa nhận kết quả'}`,
       instanceId: null,
       layers: null,
       state: finalState,
@@ -544,9 +547,69 @@ function buildOrderSagaSteps(flow) {
 
 function buildFlowSteps(flow) {
   const info = ACTION_CATALOG[flow.actionType] || ACTION_CATALOG.catalog_load;
+  if (info.category === 'local') {
+    const labels = {
+      search_filter: [
+        ['client', 'PT-Mall', 'Nhận tên, mã SKU hoặc bộ lọc được chọn.'],
+        ['filter', 'Bộ lọc', 'Đối chiếu tên và SKU với danh mục đang có trên trình duyệt.'],
+        ['result', 'Kết quả', `Hiển thị ${flow.resultCount} sản phẩm phù hợp.`],
+      ],
+      cart_edit: [
+        ['client', 'PT-Mall', `Đổi số lượng ${flow.sku} từ ${flow.previousQuantity} thành ${flow.quantity}.`],
+        ['cart', 'Giỏ hàng', 'Nhân số lượng với đơn giá từng mặt hàng và cộng các dòng còn lại.'],
+        ['result', 'Tạm tính', 'Xóa báo giá cũ. Thao tác này chưa giữ hàng hay trừ kho.'],
+      ],
+      ttl_expired: [
+        ['inventory', 'Inventory', 'Kiểm tra thời hạn của các phiên đang giữ.'],
+        ['filestore', 'FileStore', 'Chuyển phiên quá hạn sang EXPIRED và lưu thay đổi.'],
+        ['result', 'Khả dụng', 'Hàng chưa xác nhận được trả lại kho để khách khác có thể mua.'],
+      ],
+    };
+    return labels[flow.actionType].map(([id, title, detail], i) => ({
+      id, title, detail, index: i + 1, state: flow.status === 'running' ? 'active' : 'done',
+      tier: flow.actionType === 'ttl_expired' ? 'domain' : 'client',
+    }));
+  }
   if (info.category === 'pricing') return buildPricingSteps(flow);
   if (info.category === 'inventory') return buildInventorySteps(flow);
-  if (info.category === 'order') return buildOrderSagaSteps(flow);
+  if (info.category === 'order') {
+    const steps = buildOrderSagaSteps(flow);
+    if (flow.actionType !== 'order_checkout') return steps;
+    if (flow.replayed) {
+      const lookup = steps.slice(0, 3);
+      lookup[2].title = 'Order đối chiếu khóa đã sử dụng';
+      lookup[2].detail = 'Đọc lại đơn đã lưu. Không tạo thêm đơn cho cùng một yêu cầu.';
+      return [...lookup, { ...steps.at(-1), index: 4, state: 'replayed' }];
+    }
+    if (flow.history?.length && flow.orderState !== 'COMPLETED') {
+      const reached = new Set(flow.history.map((entry) => entry.state));
+      for (const event of flow.backendEvents || []) {
+        if (event.type.startsWith('order.')) reached.add(event.type.slice(6).toUpperCase());
+      }
+      const failed = flow.orderState === 'FAILED';
+      const progress = ['PRICED', 'RESERVED', 'PAID'];
+      let stopped = false;
+      for (const [i, state] of progress.entries()) {
+        steps[i + 3].state = reached.has(state) ? 'done' : stopped ? 'pending' : failed ? 'error' : 'active';
+        if (!reached.has(state)) stopped = true;
+      }
+      const release = (flow.backendEvents || []).some((e) => e.type === 'inventory.released' ||
+        (e.operation === 'release' && e.status === 200));
+      if (release) {
+        steps[6].state = 'done';
+        steps[6].title = 'Inventory nhả hàng';
+        steps[6].detail = 'Kho đã giải phóng phiên giữ hàng của đơn.';
+      } else if (stopped) steps[6].state = 'pending';
+      else steps[6].state = 'active';
+      if (reached.has('REFUND_PENDING')) {
+        steps[6].state = reached.has('REFUNDED') ? 'done' : 'active';
+        steps[6].title = 'Hoàn tiền';
+        steps[6].detail = 'Kho không xác nhận được phiên sau khi thu tiền. Order yêu cầu Payment hoàn tiền.';
+      }
+      steps[7].state = failed ? 'error' : reached.has('REFUNDED') ? 'done' : 'pending';
+    }
+    return steps;
+  }
   return buildCatalogSteps(flow);
 }
 

@@ -11,6 +11,17 @@ const STATIC_ASSETS = new Map([
   ['/index.html', 'text/html; charset=utf-8'],
   ['/styles.css', 'text/css; charset=utf-8'],
   ['/app.js', 'text/javascript; charset=utf-8'],
+  ['/trace.js', 'text/javascript; charset=utf-8'],
+  ['/trace.css', 'text/css; charset=utf-8'],
+  ['/trace.html', 'text/html; charset=utf-8'],
+  ['/assets/icons.svg', 'image/svg+xml'],
+  ['/assets/inter-latin.woff2', 'font/woff2'],
+  ['/assets/inter-vietnamese.woff2', 'font/woff2'],
+  ['/assets/keyboard.jpg', 'image/jpeg'],
+  ['/assets/mouse.jpg', 'image/jpeg'],
+  ['/assets/monitor.jpg', 'image/jpeg'],
+  ['/assets/dock.jpg', 'image/jpeg'],
+  ['/assets/gpu.jpg', 'image/jpeg'],
 ]);
 
 const FORWARDED_HEADERS = ['x-request-id', 'x-served-by', 'x-gateway-attempts', 'idempotent-replayed'];
@@ -63,7 +74,9 @@ async function serveStaticAsset(dirName, pathname, res) {
   const target = pathname === '/' ? '/index.html' : pathname;
   if (!STATIC_ASSETS.has(target)) return false;
   try {
-    const content = await fs.readFile(path.join(__dirname, dirName, target));
+    const base = target.startsWith('/assets/') ? 'storefront' : dirName;
+    const content = await fs.readFile(path.join(__dirname, base, target));
+    if (target.startsWith('/assets/')) res.setHeader('Cache-Control', 'public, max-age=3600');
     res.writeHead(200, { 'Content-Type': STATIC_ASSETS.get(target) });
     res.end(content);
     return true;
@@ -160,7 +173,8 @@ function createDemoServers({
   registryUrl = 'http://127.0.0.1:4000',
   storefrontPublicUrl = 'http://127.0.0.1:4200',
   monitorPublicUrl = 'http://127.0.0.1:4201',
-  hub = createFlowHub(),
+  historyFile,
+  hub = createFlowHub({ historyFile }),
 } = {}) {
   const gateway = gatewayUrl.replace(/\/+$/, '');
   const registry = registryUrl.replace(/\/+$/, '');
@@ -207,11 +221,18 @@ function createDemoServers({
         httpStatus: upstream.status,
         ...gwMeta,
         errorCode,
-        orderId: data?.orderId || flowMeta.orderId,
+        orderId: data?.orderId === headers['idempotency-key'] ? flowMeta.orderId : data?.orderId || flowMeta.orderId,
         orderState: data?.state,
         failureReason: data?.failureReason || undefined,
-        reservationId: data?.reservationId || flowMeta.reservationId,
-        expiresAt: typeof data?.expiresAt === 'string' ? Date.parse(data.expiresAt) || undefined : data?.expiresAt,
+        reservationId: data?.reservationId || data?.reservation?.reservationId || flowMeta.reservationId,
+        expiresAt: Date.parse(data?.expiresAt || data?.reservation?.expiresAt) || data?.expiresAt,
+        items: data?.items || (data?.productId && data?.quantity ? [data] : undefined),
+        history: data?.history,
+        paymentStatus: data?.payment?.status,
+        totalAmount: data?.totalAmount ?? data?.totalPrice,
+        currency: data?.currency,
+        availableStock: data?.availableStock,
+        clientStatus: dropResponse && upstream.ok ? 502 : undefined,
         summary,
       });
 
@@ -256,6 +277,29 @@ function createDemoServers({
       if (invalidBrowserOrigin(req)) return sendJson(res, 403, { error: 'invalid_origin' });
 
       const silent = searchParams.get('silent') === '1';
+      // Browser-only actions have no Gateway request. Record counts and SKUs,
+      // never the search string, a customer identity or a payment credential.
+      if (req.method === 'POST' && pathname === '/api/actions') {
+        const input = await readJson(req);
+        const search = input?.actionType === 'search_filter';
+        if (!search && input?.actionType !== 'cart_edit') return sendJson(res, 400, { error: 'invalid_action' });
+        const meta = search
+          ? { filter: ['all', 'available', 'low', 'reserved'].includes(input.filter) ? input.filter : 'all',
+              resultCount: input.resultCount }
+          : { sku: input.sku, quantity: input.quantity, previousQuantity: input.previousQuantity,
+              totalAmount: input.totalAmount, currency: 'VND' };
+        if (!search && (typeof meta.sku !== 'string' || !/^[\w-]{1,64}$/.test(meta.sku))) {
+          return sendJson(res, 400, { error: 'invalid_sku' });
+        }
+        const flow = hub.startFlow({ actionType: input.actionType, ...meta });
+        hub.completeFlow(flow.flowId);
+        return res.writeHead(204).end();
+      }
+
+      const group = req.headers['x-demo-product'];
+      const newProduct = typeof group === 'string' && /^product_[a-f0-9]{16}$/.test(group)
+        ? { intent: 'new_product', groupId: group } : {};
+      const retry = req.headers['x-demo-retry'] === '1' ? 'retry' : undefined;
 
       // GET /api/catalog — merge Pricing + Inventory via Gateway
       if (req.method === 'GET' && pathname === '/api/catalog') {
@@ -319,7 +363,7 @@ function createDemoServers({
           upstreamPath: '/pricing/quote',
           headers: { 'content-type': 'application/json' },
           rawBody,
-          flowMeta: { sku: parsed.productId || parsed.sku },
+          flowMeta: { sku: parsed.productId || parsed.sku, items: parsed.items },
           summarize: (status, data, gw) =>
             status < 400
               ? `Báo giá ${itemCount} dòng sản phẩm = ${data.totalAmount ?? data.totalPrice ?? 0} ${data.currency || 'VND'} (${gw.servedBy || 'pricing'})`
@@ -340,7 +384,7 @@ function createDemoServers({
           upstreamPath: `/pricing/prices/${encodeURIComponent(sku)}`,
           headers: { 'content-type': 'application/json' },
           rawBody,
-          flowMeta: { sku },
+          flowMeta: { sku, unitPrice: parsed.unitPrice, ...newProduct },
           summarize: (status, data, gw) =>
             status < 400
               ? `Đã cập nhật giá ${sku} → ${data.unitPrice ?? parsed.unitPrice} ${data.currency || 'VND'} qua ${gw.servedBy || 'pricing'}`
@@ -361,7 +405,8 @@ function createDemoServers({
           upstreamPath: `/inventory/stock/${encodeURIComponent(sku)}`,
           headers: { 'content-type': 'application/json' },
           rawBody,
-          flowMeta: { sku },
+          flowMeta: { sku, totalStock: parsed.totalStock, ...newProduct,
+            intent: req.headers['x-demo-reset'] === '1' ? 'reset_stock' : newProduct.intent },
           summarize: (status, data, gw) =>
             status < 400
               ? `Đã đặt tồn kho ${sku} = ${data.totalStock ?? parsed.totalStock} (khả dụng ${data.availableStock ?? data.available}) qua ${gw.servedBy || 'inventory'}`
@@ -428,8 +473,8 @@ function createDemoServers({
           headers: { 'content-type': 'application/json', 'idempotency-key': key.trim() },
           rawBody,
           flowMeta: {
-            sku: skus,
-            orderId: parsed.orderId,
+            sku: skus, items: parsed.items, intent: retry,
+            orderId: parsed.orderId !== key.trim() ? parsed.orderId : undefined,
             ttlSeconds: Number.isSafeInteger(parsed.ttlSeconds) ? parsed.ttlSeconds : undefined,
             hasIdempotencyKey: true,
           },
@@ -458,6 +503,8 @@ function createDemoServers({
           rawBody,
           flowMeta: {
             sku,
+            intent: retry,
+            orderId: parsed.orderId !== key ? parsed.orderId : undefined,
             quantity: Number.isSafeInteger(parsed.quantity) ? parsed.quantity : 1,
             ttlSeconds: Number.isSafeInteger(parsed.ttlSeconds) ? parsed.ttlSeconds : undefined,
             hasIdempotencyKey: Boolean(key),
@@ -551,7 +598,7 @@ function createDemoServers({
                 httpStatus: upstream.status,
                 ...gwMeta,
                 reservationId: data?.reservationId,
-                expiresAt: data?.expiresAt,
+                expiresAt: Date.parse(data?.expiresAt) || data?.expiresAt,
                 errorCode: won ? undefined : data?.error || `http_${upstream.status}`,
                 summary: won
                   ? `${c.actor} GIÀNH ĐƯỢC HÀNG (${data.reservationId}) trên ${gwMeta.servedBy || 'inventory'}`
@@ -616,7 +663,7 @@ function createDemoServers({
           headers: { 'content-type': 'application/json', 'idempotency-key': key.trim() },
           rawBody,
           dropResponse: req.headers['x-demo-drop-response'] === '1',
-          flowMeta: { hasIdempotencyKey: true },
+          flowMeta: { hasIdempotencyKey: true, items: safeJsonParse(rawBody).items, intent: retry },
           summarize: (status, data, gw) => {
             if (status >= 400) return `Đặt đơn thất bại (${data.error || status})`;
             if (gw.replayed) return `Idempotent Replay: Trả đơn đã lưu ${data.orderId} (${data.state})`;
@@ -662,6 +709,10 @@ function createDemoServers({
             `${gateway}/payments/_ledger?orderId=${encodeURIComponent(orderId)}`,
             { headers: { 'x-console-read': '1' }, signal: AbortSignal.timeout(4500) }
           );
+          const flowId = searchParams.get('flow');
+          if (upstream.ok && flowId && hub.getFlow(flowId)?.orderId === orderId) {
+            hub.updateFlow(flowId, { charges: data.charges, refunds: data.refunds, ledgerAt: Date.now() });
+          }
           return sendJson(res, upstream.status, data);
         } catch {
           return sendJson(res, 502, { error: 'upstream_unavailable' });
@@ -679,7 +730,16 @@ function createDemoServers({
       const { pathname } = new URL(req.url, 'http://localhost');
 
       if (pathname === '/favicon.ico') return res.writeHead(204).end();
-      if (req.method === 'GET' && (await serveStaticAsset('monitor', pathname, res))) return;
+      const page = pathname === '/' || pathname === '/index.html' ? '/trace.html'
+        : pathname === '/system' ? '/index.html' : pathname;
+      if (req.method === 'GET' && (await serveStaticAsset('monitor', page, res))) return;
+      if (req.method === 'GET' && pathname === '/api/history') {
+        return sendJson(res, 200, { flows: hub.archive.list(), persistent: hub.archive.persistent() });
+      }
+      if (req.method === 'GET' && pathname.startsWith('/api/flows/')) {
+        const flow = hub.getFlow(pathname.slice('/api/flows/'.length));
+        return flow ? sendJson(res, 200, flow) : sendJson(res, 404, { error: 'flow_not_found' });
+      }
       if (req.method === 'GET' && pathname === '/api/stream') return hub.subscribeSse(res);
       if (req.method === 'GET' && pathname === '/api/config') {
         return sendJson(res, 200, { storefrontPublicUrl, monitorPublicUrl });

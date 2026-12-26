@@ -135,6 +135,7 @@ async function main() {
     registryUrl,
     storefrontPublicUrl,
     monitorPublicUrl,
+    historyFile: process.env.DEMO_HISTORY_FILE || path.resolve(__dirname, '../data/pt-mall-history.jsonl'),
   });
 
   if (existingBackend && (await isReachable('http://127.0.0.1:4100/api/events'))) {
@@ -155,7 +156,7 @@ async function main() {
   const stopAll = async () => {
     if (stopping) return;
     stopping = true;
-    hub.close();
+    await hub.close();
     storefrontServer.close();
     monitorServer.close();
     for (const fn of cleanups.reverse()) {

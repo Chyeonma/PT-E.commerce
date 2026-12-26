@@ -40,7 +40,7 @@ function createInventoryHandler({
       if (req.method === 'PUT' && normalized.length === 2 && normalized[0] === 'stock') {
         const body = await readJson(req);
         const stock = await store.setStock(normalized[1], body);
-        publishStockUpdated({ instanceId, sku: stock.productId });
+        publishStockUpdated({ instanceId, sku: stock.productId, requestId: req.headers['x-request-id'] });
         logger.log(`[${instanceId}] updated stock ${stock.productId} -> total=${stock.totalStock}`);
         return sendJson(res, 200, { service: 'inventory-service', instanceId, ...stock });
       }
