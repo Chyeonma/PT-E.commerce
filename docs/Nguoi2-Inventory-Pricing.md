@@ -14,10 +14,56 @@ Hiện thực khối **"Kho và định giá · Người 2"** trong [sơ đồ h
 | Đường dẫn | Nội dung |
 |---|---|
 | `packages/file-store/` | Kho lưu trữ JSON dùng chung giữa các bản sao với khóa độc quyền liên tiến trình (`fs.mkdirSync` lockdir) và ghi nguyên tử (`tmp` + `rename`) |
-| `services/pricing/` | **Pricing Service** (`pricing-service`): tra cứu giá, báo giá theo số lượng/danh sách, cập nhật giá |
-| `services/inventory/` | **Inventory Service** (`inventory-service`): quản lý tồn kho, giữ hàng có TTL (`ReserveStock`), xác nhận (`ConfirmReservation`), hủy giữ hàng (`ReleaseReservation`) |
-| `tests/inventory-pricing.test.js` | Bộ kiểm thử tự động cho `FileStore`, `PricingService`, `InventoryService`, tranh chấp đồng thời và hết hạn TTL |
+| `services/pricing/` | **Pricing Service** (`pricing-service`): phân tách 5 tầng (`config`, `domain`, `infrastructure`, `application`, `api`) cho tra cứu giá, báo giá theo số lượng/giỏ hàng, cập nhật giá |
+| `services/inventory/` | **Inventory Service** (`inventory-service`): phân tách 5 tầng (`config`, `domain`, `infrastructure`, `application`, `api`) cho quản lý tồn kho, giữ hàng có TTL (`ReserveStock`), xác nhận (`ConfirmReservation`), hủy giữ hàng (`ReleaseReservation`) |
+| `tests/inventory-pricing.test.js` | Bộ kiểm thử tích hợp cho `FileStore`, `PricingService`, `InventoryService`, tranh chấp đồng thời và hết hạn TTL |
+| `tests/pricing-layers.test.js`, `tests/inventory-layers.test.js` | Bộ kiểm thử đơn vị (unit test) cho từng tầng của `pricing` và `inventory` |
 | `scripts/demo-inventory.sh` | Kịch bản demo 2 minh chứng hoàn thành của Người 2 qua Docker Compose & Gateway |
+
+### Kiến trúc 5 tầng bên trong mỗi service
+
+Cả `services/pricing/` và `services/inventory/` đều tách theo 5 tầng đồng bộ với toàn dự án, đồng thời giữ `pricing.js` và `inventory.js` làm module barrel để tương thích 100% với bộ kiểm thử tích hợp:
+
+```text
+services/pricing/
+├── index.js                              # Điểm khởi chạy tiến trình & đăng ký Registry
+├── pricing.js                            # Barrel re-export (PricingStore, createPricingHandler, createPricingServer...)
+├── config/
+│   ├── pricing-config.js                 # Đọc biến môi trường (PORT, REGISTRY_URL, PRICING_DATA_FILE...)
+│   └── seed-products.js                  # Danh mục giá mặc định (DEFAULT_PRODUCTS)
+├── domain/
+│   ├── pricing-error.js                  # Chuẩn hóa mã lỗi nghiệp vụ
+│   └── price-rules.js                    # Kiểm tra dữ liệu & tính báo giá thuần hàm
+├── infrastructure/
+│   ├── file-pricing-repository.js        # Lưu trữ nguyên tử qua FileStore & khởi tạo seed
+│   ├── demo-events-publisher.js          # Phát sự kiện pricing.updated lên Demo Console
+│   └── registry-bootstrap.js             # Đăng ký & heartbeat với RegistryClient
+├── application/
+│   └── pricing-service.js                # Điều phối ca sử dụng: listPrices, getPrice, upsertPrice, quoteCart
+└── api/
+    ├── pricing-router.js                 # Định tuyến HTTP /health, /pricing/prices, /pricing/quote
+    └── pricing-server.js                 # Khởi tạo HTTP server
+
+services/inventory/
+├── index.js                              # Điểm khởi chạy tiến trình & đăng ký Registry
+├── inventory.js                          # Barrel re-export (InventoryStore, createInventoryHandler, createInventoryServer...)
+├── config/
+│   ├── inventory-config.js               # Đọc biến môi trường & hằng số TTL / chu kỳ quét
+│   └── seed-stock.js                     # Tồn kho mặc định (DEFAULT_STOCK)
+├── domain/
+│   ├── inventory-error.js                # Chuẩn hóa mã lỗi nghiệp vụ & tranh chấp trạng thái
+│   ├── stock-calculator.js               # Tính availableStock = totalStock - reservedStock (còn hạn TTL)
+│   └── reservation-rules.js              # Quét TTL soft-state, kiểm tra giỏ hàng/Idempotency-Key, máy trạng thái confirm/release
+├── infrastructure/
+│   ├── file-inventory-repository.js      # Giao dịch khóa nguyên tử FileStore kèm quét TTL trước mỗi thao tác
+│   ├── demo-events-publisher.js          # Phát sự kiện tồn kho/giữ hàng (ẩn khóa lũy đẳng khỏi orderId fallback)
+│   └── registry-bootstrap.js             # Đăng ký & heartbeat với RegistryClient
+├── application/
+│   └── inventory-service.js              # Điều phối ca sử dụng: stock, reserve, reserveItems, confirm, release, sweep
+└── api/
+    ├── inventory-router.js               # Định tuyến HTTP /health, /inventory/stock, /inventory/reserve, /inventory/reservations
+    └── inventory-server.js               # Khởi tạo HTTP server & timer quét TTL định kỳ
+```
 
 ---
 
@@ -86,7 +132,7 @@ sau confirm là `reservation_confirmed` theo hợp đồng Order.
 ```bash
 npm test
 # hoặc chạy riêng bộ test của Người 2:
-node --test tests/inventory-pricing.test.js
+node --test tests/inventory-pricing.test.js tests/pricing-layers.test.js tests/inventory-layers.test.js
 ```
 
 ### Chạy bằng Docker Compose & Kịch bản minh chứng
